@@ -1,0 +1,27 @@
+{
+  "functions": {
+    "source": "functions",
+    "runtime": "nodejs22",
+    "predeploy": ["node ../scripts/sync-functions.js"]
+  },
+  "hosting": {
+    "public": "public",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "rewrites": [
+      {
+        "source": "/api/lametric",
+        "function": {
+          "functionId": "lametric",
+          "region": "europe-west2"
+        }
+      },
+      {
+        "source": "/health",
+        "function": {
+          "functionId": "lametric",
+          "region": "europe-west2"
+        }
+      }
+    ]
+  }
+}

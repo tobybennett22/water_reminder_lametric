@@ -1,0 +1,18 @@
+{
+  "name": "water-reminder-lametric",
+  "version": "1.0.0",
+  "description": "LaMetric Time water reminder Indicator App with native phone-app settings",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "preview": "node src/server.js",
+    "test": "node --test",
+    "build:icons": "node src/build-icons.js",
+    "push:local": "node src/push-local.js",
+    "sync:functions": "node scripts/sync-functions.js"
+  }
+}

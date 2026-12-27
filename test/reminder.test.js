@@ -1,0 +1,116 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  buildIndicatorPayload,
+  evaluateSchedule,
+  getZonedParts,
+  parseDays,
+  parseSettings,
+  resolveTimeZone,
+} from "../src/reminder.js";
+
+describe("timezone and DST", () => {
+  it("evaluates Europe/London in winter as GMT", () => {
+    const parts = getZonedParts(new Date("2026-01-15T08:30:00Z"), "Europe/London");
+    assert.equal(parts.hour, 8);
+    assert.equal(parts.minute, 30);
+    assert.equal(parts.weekday, "thu");
+  });
+
+  it("evaluates Europe/London in summer as BST", () => {
+    const parts = getZonedParts(new Date("2026-07-15T07:30:00Z"), "Europe/London");
+    assert.equal(parts.hour, 8);
+    assert.equal(parts.minute, 30);
+  });
+
+  it("evaluates UTC without offset", () => {
+    const parts = getZonedParts(new Date("2026-07-15T07:30:00Z"), "UTC");
+    assert.equal(parts.hour, 7);
+    assert.equal(parts.minute, 30);
+  });
+
+  it("falls back to Europe/London for an invalid timezone", () => {
+    assert.equal(resolveTimeZone("Not/AZone"), "Europe/London");
+    const parts = getZonedParts(new Date("2026-01-15T08:30:00Z"), "Not/AZone");
+    assert.equal(parts.timeZone, "Europe/London");
+    assert.equal(parts.hour, 8);
+  });
+});
+
+describe("active hours and days", () => {
+  it("treats start_time as inclusive and end_time as exclusive", () => {
+    const settings = parseSettings({});
+    const atStart = evaluateSchedule(settings, new Date("2026-01-15T08:00:00Z"));
+    const beforeStart = evaluateSchedule(settings, new Date("2026-01-15T07:59:00Z"));
+    const lastActive = evaluateSchedule(settings, new Date("2026-01-15T20:59:00Z"));
+    const atEnd = evaluateSchedule(settings, new Date("2026-01-15T21:00:00Z"));
+    assert.equal(atStart.active, true);
+    assert.equal(atStart.due, true);
+    assert.equal(beforeStart.state, "quiet");
+    assert.equal(lastActive.active, true);
+    assert.equal(atEnd.state, "quiet");
+  });
+
+  it("honours all, weekdays, weekends, and custom day lists", () => {
+    assert.deepEqual(parseDays("all"), ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]);
+    assert.deepEqual(parseDays("weekdays"), ["mon", "tue", "wed", "thu", "fri"]);
+    assert.deepEqual(parseDays("weekends"), ["sat", "sun"]);
+    assert.deepEqual(parseDays("mon,wed,fri"), ["mon", "wed", "fri"]);
+
+    const saturday = new Date("2026-01-17T10:00:00Z");
+    assert.equal(evaluateSchedule(parseSettings({ days: "weekdays" }), saturday).state, "quiet");
+    assert.equal(evaluateSchedule(parseSettings({ days: "weekends" }), saturday).active, true);
+    assert.equal(evaluateSchedule(parseSettings({ days: "sat,sun" }), saturday).active, true);
+    assert.equal(evaluateSchedule(parseSettings({ days: "all" }), saturday).active, true);
+  });
+});
+
+describe("chime, sound, and test mode", () => {
+  const dueNow = new Date("2026-01-15T08:02:00Z");
+  const waitingNow = new Date("2026-01-15T08:30:00Z");
+
+  it("includes sound only when chime is on and a reminder is due", () => {
+    const due = buildIndicatorPayload({ chime: "true", sound: "water2" }, dueNow);
+    assert.equal(due.sound.category, "notifications");
+    assert.equal(due.sound.id, "water2");
+    assert.equal(due.sound.repeat, 1);
+    assert.equal(due.frames[0].text, "DRINK WATER");
+    assert.ok(due.frames.length >= 3);
+
+    const chimeOff = buildIndicatorPayload({ chime: "off" }, dueNow);
+    assert.equal(chimeOff.sound, undefined);
+    assert.equal(chimeOff.frames[0].text, "DRINK WATER");
+
+    const waiting = buildIndicatorPayload({ chime: "true" }, waitingNow);
+    assert.equal(waiting.sound, undefined);
+    assert.match(waiting.frames[0].text, /^NEXT \d+M$/);
+  });
+
+  it("accepts boolean chime aliases", () => {
+    for (const value of ["true", "1", "on"]) {
+      assert.equal(parseSettings({ chime: value }).chime, true);
+    }
+    for (const value of ["false", "0", "off"]) {
+      assert.equal(parseSettings({ chime: value }).chime, false);
+    }
+  });
+
+  it("forces the reminder due state with test=true", () => {
+    const payload = buildIndicatorPayload({ test: "true", chime: "1" }, new Date("2026-01-15T23:15:00Z"));
+    assert.equal(payload.frames[0].text, "DRINK WATER");
+    assert.equal(payload.sound.id, "water1");
+    const silent = buildIndicatorPayload({ test: "1", chime: "false" }, new Date("2026-01-15T23:15:00Z"));
+    assert.equal(silent.sound, undefined);
+    assert.equal(silent.frames[0].text, "DRINK WATER");
+  });
+
+  it("sanitizes and uppercases the reminder message", () => {
+    const payload = buildIndicatorPayload({ test: "true", message: "  sip some water!  " }, dueNow);
+    assert.equal(payload.frames[0].text, "SIP SOME WATER!");
+  });
+
+  it("uses an icon override when provided", () => {
+    const payload = buildIndicatorPayload({ test: "true", icon: "a439" }, dueNow);
+    assert.equal(payload.frames[0].icon, "a439");
+  });
+});
