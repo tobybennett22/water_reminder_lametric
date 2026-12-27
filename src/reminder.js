@@ -1,0 +1,337 @@
+/**
+ * Pure LaMetric Time water-reminder payload builder.
+ * No I/O besides Intl timezone evaluation.
+ */
+
+import { ICONS } from "./icons.js";
+
+export const DEFAULTS = {
+  chime: true,
+  sound: "water1",
+  interval: 60,
+  start_time: "08:00",
+  end_time: "21:00",
+  days: "all",
+  tz: "Europe/London",
+  message: "DRINK WATER",
+  window: 5,
+};
+
+export const NOTIFICATION_SOUNDS = new Set([
+  "bicycle",
+  "car",
+  "cash",
+  "cat",
+  "dog",
+  "dog2",
+  "energy",
+  "knock-knock",
+  "letter_email",
+  "lose1",
+  "lose2",
+  "negative1",
+  "negative2",
+  "negative3",
+  "negative4",
+  "negative5",
+  "notification",
+  "notification2",
+  "notification3",
+  "notification4",
+  "open_door",
+  "positive1",
+  "positive2",
+  "positive3",
+  "positive4",
+  "positive5",
+  "positive6",
+  "statistic",
+  "thunder",
+  "water1",
+  "water2",
+  "win",
+  "win2",
+  "wind",
+  "wind_short",
+]);
+
+const WEEKDAY_KEYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+const DAY_ALIASES = {
+  all: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+  weekdays: ["mon", "tue", "wed", "thu", "fri"],
+  weekends: ["sat", "sun"],
+};
+
+export function queryToObject(query) {
+  if (!query) return {};
+  if (typeof query === "string") {
+    return Object.fromEntries(new URLSearchParams(query.startsWith("?") ? query.slice(1) : query));
+  }
+  if (query instanceof URLSearchParams) {
+    return Object.fromEntries(query.entries());
+  }
+  if (typeof query === "object") {
+    const out = {};
+    for (const [key, value] of Object.entries(query)) {
+      out[key] = Array.isArray(value) ? value[0] : value;
+    }
+    return out;
+  }
+  return {};
+}
+
+export function parseBool(value, fallback = true) {
+  if (value === undefined || value === null || value === "") return fallback;
+  const normalised = String(value).trim().toLowerCase();
+  if (["true", "1", "on", "yes"].includes(normalised)) return true;
+  if (["false", "0", "off", "no"].includes(normalised)) return false;
+  return fallback;
+}
+
+export function parseInteger(value, fallback, min, max) {
+  const parsed = Number.parseInt(String(value ?? ""), 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(max, Math.max(min, parsed));
+}
+
+export function parseHm(value, fallback) {
+  const match = String(value ?? "").trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return fallback;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) return fallback;
+  return hours * 60 + minutes;
+}
+
+export function formatHm(totalMinutes) {
+  const wrapped = ((totalMinutes % 1440) + 1440) % 1440;
+  const hours = Math.floor(wrapped / 60);
+  const minutes = wrapped % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+export function parseDays(value) {
+  const raw = String(value ?? DEFAULTS.days).trim().toLowerCase();
+  if (!raw || DAY_ALIASES[raw]) return DAY_ALIASES[raw] ?? DAY_ALIASES.all;
+  const selected = [];
+  for (const token of raw.split(/[,\s]+/)) {
+    const key = token.slice(0, 3);
+    if (DAY_ALIASES.all.includes(key) && !selected.includes(key)) selected.push(key);
+  }
+  return selected.length ? selected : DAY_ALIASES.all;
+}
+
+export function resolveTimeZone(tz) {
+  const candidate = String(tz ?? DEFAULTS.tz).trim() || DEFAULTS.tz;
+  try {
+    new Intl.DateTimeFormat("en-GB", { timeZone: candidate }).format(new Date());
+    return candidate;
+  } catch {
+    return DEFAULTS.tz;
+  }
+}
+
+export function getZonedParts(date, timeZone) {
+  const tz = resolveTimeZone(timeZone);
+  const formatter = new Intl.DateTimeFormat("en-GB", {
+    timeZone: tz,
+    weekday: "short",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  });
+  const parts = Object.fromEntries(formatter.formatToParts(date).map((part) => [part.type, part.value]));
+  const weekdayShort = String(parts.weekday || "").slice(0, 3).toLowerCase();
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour: Number(parts.hour),
+    minute: Number(parts.minute),
+    weekday: weekdayShort,
+    minutes: Number(parts.hour) * 60 + Number(parts.minute),
+    timeZone: tz,
+  };
+}
+
+export function sanitizeMessage(value) {
+  const cleaned = String(value ?? DEFAULTS.message)
+    .normalize("NFKD")
+    .replace(/[^\x20-\x7E]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toUpperCase();
+  return (cleaned || DEFAULTS.message).slice(0, 32);
+}
+
+export function resolveSound(value) {
+  const sound = String(value ?? DEFAULTS.sound).trim().toLowerCase();
+  return NOTIFICATION_SOUNDS.has(sound) ? sound : DEFAULTS.sound;
+}
+
+export function resolveIconOverride(value) {
+  const icon = String(value ?? "").trim();
+  if (/^[ai]\d+$/i.test(icon)) return icon.toLowerCase();
+  if (/^\d+$/.test(icon)) return icon;
+  return null;
+}
+
+export function parseSettings(query) {
+  const params = queryToObject(query);
+  const interval = parseInteger(params.interval, DEFAULTS.interval, 15, 240);
+  const windowMinutes = parseInteger(params.window, DEFAULTS.window, 1, 30);
+  return {
+    chime: parseBool(params.chime, DEFAULTS.chime),
+    sound: resolveSound(params.sound),
+    interval,
+    startMinutes: parseHm(params.start_time, parseHm(DEFAULTS.start_time, 8 * 60)),
+    endMinutes: parseHm(params.end_time, parseHm(DEFAULTS.end_time, 21 * 60)),
+    days: parseDays(params.days),
+    tz: resolveTimeZone(params.tz),
+    message: sanitizeMessage(params.message),
+    window: Math.min(windowMinutes, Math.max(1, interval - 1)),
+    icon: resolveIconOverride(params.icon),
+    test: parseBool(params.test, false),
+  };
+}
+
+function weekdayFromYmd(year, month, day) {
+  return WEEKDAY_KEYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()];
+}
+
+function addCalendarDays(year, month, day, delta) {
+  const next = new Date(Date.UTC(year, month - 1, day + delta));
+  return {
+    year: next.getUTCFullYear(),
+    month: next.getUTCMonth() + 1,
+    day: next.getUTCDate(),
+    weekday: WEEKDAY_KEYS[next.getUTCDay()],
+  };
+}
+
+export function isOvernightWindow(startMinutes, endMinutes) {
+  return startMinutes > endMinutes;
+}
+
+export function isWithinActiveHours(minutes, startMinutes, endMinutes) {
+  if (startMinutes === endMinutes) return true;
+  if (startMinutes < endMinutes) return minutes >= startMinutes && minutes < endMinutes;
+  return minutes >= startMinutes || minutes < endMinutes;
+}
+
+function windowOffset(minutes, startMinutes, endMinutes) {
+  if (!isOvernightWindow(startMinutes, endMinutes)) return minutes - startMinutes;
+  if (minutes >= startMinutes) return minutes - startMinutes;
+  return minutes + 1440 - startMinutes;
+}
+
+function activeDayForMoment(parts, settings) {
+  if (!isOvernightWindow(settings.startMinutes, settings.endMinutes)) {
+    return settings.days.includes(parts.weekday);
+  }
+  if (parts.minutes >= settings.startMinutes) return settings.days.includes(parts.weekday);
+  const previous = addCalendarDays(parts.year, parts.month, parts.day, -1);
+  return settings.days.includes(previous.weekday);
+}
+
+export function findNextActiveStart(parts, settings) {
+  for (let delta = 0; delta <= 7; delta += 1) {
+    const candidate = addCalendarDays(parts.year, parts.month, parts.day, delta);
+    if (!settings.days.includes(candidate.weekday)) continue;
+    if (delta === 0 && parts.minutes >= settings.startMinutes) continue;
+    if (delta === 0 && isOvernightWindow(settings.startMinutes, settings.endMinutes) && parts.minutes < settings.endMinutes) {
+      continue;
+    }
+    const labelTime = formatHm(settings.startMinutes);
+    if (delta === 0) return labelTime;
+    return `${candidate.weekday.toUpperCase()} ${labelTime}`;
+  }
+  return formatHm(settings.startMinutes);
+}
+
+export function evaluateSchedule(settings, now = new Date()) {
+  const parts = getZonedParts(now, settings.tz);
+  const activeDay = activeDayForMoment(parts, settings);
+  const inHours = isWithinActiveHours(parts.minutes, settings.startMinutes, settings.endMinutes);
+  const active = activeDay && inHours;
+
+  let due = false;
+  let minutesToNext = settings.interval;
+
+  if (active) {
+    const offset = windowOffset(parts.minutes, settings.startMinutes, settings.endMinutes);
+    const slot = ((offset % settings.interval) + settings.interval) % settings.interval;
+    due = slot < settings.window;
+    minutesToNext = slot === 0 ? settings.interval : settings.interval - slot;
+    const remainingInWindow = isOvernightWindow(settings.startMinutes, settings.endMinutes)
+      ? parts.minutes >= settings.startMinutes
+        ? 1440 - parts.minutes + settings.endMinutes
+        : settings.endMinutes - parts.minutes
+      : settings.endMinutes - parts.minutes;
+    if (!due && minutesToNext >= remainingInWindow) {
+      minutesToNext = remainingInWindow;
+    }
+  }
+
+  if (settings.test) {
+    due = true;
+  }
+
+  return {
+    parts,
+    active: settings.test ? true : active,
+    due,
+    minutesToNext: Math.max(1, minutesToNext),
+    nextActiveLabel: findNextActiveStart(parts, settings),
+    state: due || settings.test ? "due" : active ? "waiting" : "quiet",
+  };
+}
+
+function frame(icon, text, duration) {
+  const item = { icon, text };
+  if (duration) item.duration = duration;
+  return item;
+}
+
+export function buildIndicatorPayload(query, now = new Date()) {
+  const settings = parseSettings(query);
+  const schedule = evaluateSchedule(settings, now);
+  const fillIcon = settings.icon || ICONS.fill;
+  const dropIcon = settings.icon || ICONS.drop;
+  const quietIcon = settings.icon || ICONS.quiet;
+
+  let frames;
+  if (schedule.state === "due") {
+    frames = [
+      frame(fillIcon, settings.message, 4000),
+      frame(fillIcon, "STAY HYDRATED", 3000),
+      frame(dropIcon, "CHEERS", 2500),
+    ];
+  } else if (schedule.state === "waiting") {
+    frames = [frame(dropIcon, `NEXT ${schedule.minutesToNext}M`)];
+  } else {
+    frames = [
+      frame(quietIcon, "OFF"),
+      frame(quietIcon, schedule.nextActiveLabel),
+    ];
+  }
+
+  const payload = { frames };
+  if (schedule.state === "due" && settings.chime) {
+    payload.sound = {
+      category: "notifications",
+      id: settings.sound,
+      repeat: 1,
+    };
+  }
+  return payload;
+}
+
+export function buildReminderFromQuery(query, now = new Date()) {
+  return buildIndicatorPayload(query, now);
+}
+
+export { weekdayFromYmd };

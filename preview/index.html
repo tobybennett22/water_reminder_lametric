@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LaMetric Time Water Reminder</title>
+  <link rel="icon" href="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" />
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #151c31;
+      --ink: #e8eefc;
+      --muted: #93a0bf;
+      --accent: #3ecbff;
+      --device: #1a1d24;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: "Segoe UI", sans-serif;
+      background: radial-gradient(circle at top, #182445, var(--bg));
+      color: var(--ink);
+    }
+    main {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 28px 18px 48px;
+    }
+    h1 { margin: 0 0 8px; font-size: 1.6rem; }
+    p.lead { color: var(--muted); margin-top: 0; }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+      gap: 20px;
+    }
+    @media (max-width: 800px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid #2a3558;
+      border-radius: 18px;
+      padding: 18px;
+      min-width: 0;
+    }
+    .device {
+      background: linear-gradient(#2a2e38, var(--device));
+      border-radius: 28px;
+      padding: 22px 18px 16px;
+      box-shadow: inset 0 0 0 2px #3a4150, 0 18px 40px rgba(0,0,0,.35);
+    }
+    .matrix-wrap {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: #05070c;
+      border-radius: 12px;
+      padding: 12px;
+      min-height: 92px;
+    }
+    canvas#icon {
+      width: 72px;
+      height: 72px;
+      image-rendering: pixelated;
+      background: #000;
+      border-radius: 6px;
+    }
+    .ticker {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 28px;
+      letter-spacing: 2px;
+      color: #d7f6ff;
+      white-space: nowrap;
+    }
+    .ticker span {
+      display: inline-block;
+    }
+    .meta {
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin-top: 10px;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    form {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 10px 12px;
+    }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--muted); min-width: 0; }
+    input, select {
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      background: #0e1426;
+      color: var(--ink);
+      border: 1px solid #334066;
+      border-radius: 8px;
+      padding: 8px;
+    }
+    @media (max-width: 520px) {
+      form { grid-template-columns: 1fr; }
+      .ticker { font-size: 22px; letter-spacing: 1px; }
+    }
+    .full { grid-column: 1 / -1; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    button {
+      background: var(--accent);
+      color: #04202b;
+      border: 0;
+      border-radius: 999px;
+      padding: 8px 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    button.secondary { background: #2a3558; color: var(--ink); }
+    pre {
+      margin: 12px 0 0;
+      background: #0b1020;
+      border-radius: 10px;
+      padding: 10px;
+      overflow: auto;
+      max-height: 240px;
+      font-size: 12px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .states { display: flex; gap: 8px; margin: 12px 0; }
+    .pill {
+      border-radius: 999px;
+      padding: 4px 10px;
+      background: #243056;
+      color: var(--muted);
+      font-size: 0.8rem;
+    }
+    .pill.on { background: #16485c; color: #baf3ff; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>LaMetric Time Water Reminder</h1>
+    <p class="lead">Live 8×8 LED preview. Settings match the LaMetric Time phone app fields.</p>
+    <div class="layout">
+      <section class="card">
+        <div class="device">
+          <div class="matrix-wrap">
+            <canvas id="icon" width="8" height="8"></canvas>
+            <div class="ticker"><span id="text">LOADING</span></div>
+          </div>
+          <div class="meta" id="status">Waiting for /api/lametric…</div>
+        </div>
+        <div class="states">
+          <div class="pill" id="pill-due">Reminder due</div>
+          <div class="pill" id="pill-wait">Between reminders</div>
+          <div class="pill" id="pill-quiet">Quiet hours</div>
+        </div>
+        <pre id="json">{}</pre>
+      </section>
+      <section class="card">
+        <form id="settings">
+          <label>Chime
+            <select name="chime">
+              <option value="true">On</option>
+              <option value="false">Off</option>
+            </select>
+          </label>
+          <label>Sound
+            <select name="sound">
+              <option>water1</option>
+              <option>water2</option>
+              <option>notification</option>
+              <option>positive1</option>
+              <option>positive4</option>
+              <option>bicycle</option>
+            </select>
+          </label>
+          <label>Interval
+            <select name="interval">
+              <option>15</option>
+              <option>30</option>
+              <option>45</option>
+              <option selected>60</option>
+              <option>90</option>
+              <option>120</option>
+              <option>180</option>
+              <option>240</option>
+            </select>
+          </label>
+          <label>Days
+            <select name="days">
+              <option value="all">all</option>
+              <option value="weekdays">weekdays</option>
+              <option value="weekends">weekends</option>
+              <option value="mon,wed,fri">mon,wed,fri</option>
+            </select>
+          </label>
+          <label>Start time
+            <input name="start_time" value="08:00" />
+          </label>
+          <label>End time
+            <input name="end_time" value="21:00" />
+          </label>
+          <label class="full">Timezone
+            <input name="tz" value="Europe/London" />
+          </label>
+          <label class="full">Message
+            <input name="message" value="DRINK WATER" />
+          </label>
+          <label>Window (minutes)
+            <input name="window" type="number" min="1" max="30" value="5" />
+          </label>
+          <label>Test mode
+            <select name="test">
+              <option value="false">Off</option>
+              <option value="true">On</option>
+            </select>
+          </label>
+        </form>
+        <div class="row">
+          <button type="button" id="refresh">Refresh now</button>
+          <button type="button" class="secondary" data-preset="due">Preview due</button>
+          <button type="button" class="secondary" data-preset="wait">Preview countdown</button>
+          <button type="button" class="secondary" data-preset="quiet">Preview quiet</button>
+        </div>
+      </section>
+    </div>
+  </main>
+  <script>
+    const form = document.getElementById("settings");
+    const canvas = document.getElementById("icon");
+    const ctx = canvas.getContext("2d");
+    const textEl = document.getElementById("text");
+    const statusEl = document.getElementById("status");
+    const jsonEl = document.getElementById("json");
+    const img = new Image();
+    let frames = [];
+    let frameIndex = 0;
+    let frameTimer = null;
+    let drawTimer = null;
+
+    function queryFromForm() {
+      const data = new FormData(form);
+      return new URLSearchParams(data);
+    }
+
+    function setPills(payload) {
+      const first = payload.frames?.[0]?.text || "";
+      const due = Boolean(payload.sound) || (payload.frames || []).length >= 3;
+      const quiet = first === "OFF";
+      document.getElementById("pill-due").classList.toggle("on", due && !quiet);
+      document.getElementById("pill-wait").classList.toggle("on", !due && !quiet);
+      document.getElementById("pill-quiet").classList.toggle("on", quiet);
+    }
+
+    function drawIcon() {
+      ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, 8, 8);
+      if (img.complete && img.naturalWidth) {
+        ctx.drawImage(img, 0, 0, 8, 8);
+      }
+    }
+
+    function showFrame(index) {
+      if (!frames.length) return;
+      frameIndex = index % frames.length;
+      const current = frames[frameIndex];
+      textEl.textContent = current.text || "";
+      if (current.icon && current.icon.startsWith("data:image")) {
+        img.src = current.icon;
+      } else {
+        img.removeAttribute("src");
+        ctx.fillStyle = "#123";
+        ctx.fillRect(0, 0, 8, 8);
+      }
+      const duration = current.duration || 2800;
+      clearTimeout(frameTimer);
+      frameTimer = setTimeout(() => showFrame(frameIndex + 1), duration);
+    }
+
+    async function refresh() {
+      const params = queryFromForm();
+      const url = `/api/lametric?${params.toString()}`;
+      statusEl.textContent = `GET ${url}`;
+      const response = await fetch(url);
+      const payload = await response.json();
+      frames = payload.frames || [];
+      jsonEl.textContent = JSON.stringify(payload, null, 2);
+      setPills(payload);
+      showFrame(0);
+    }
+
+    img.addEventListener("load", drawIcon);
+    drawTimer = setInterval(drawIcon, 80);
+    form.addEventListener("input", () => refresh().catch((err) => {
+      statusEl.textContent = err.message;
+    }));
+    document.getElementById("refresh").addEventListener("click", () => refresh());
+    document.querySelectorAll("[data-preset]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const preset = button.getAttribute("data-preset");
+        form.test.value = preset === "due" ? "true" : "false";
+        if (preset === "quiet") {
+          form.start_time.value = "08:00";
+          form.end_time.value = "08:01";
+        } else if (preset === "wait") {
+          form.start_time.value = "00:00";
+          form.end_time.value = "23:59";
+          form.window.value = "1";
+        } else if (preset === "due") {
+          form.start_time.value = "08:00";
+          form.end_time.value = "21:00";
+        }
+        refresh();
+      });
+    });
+    refresh().catch((err) => {
+      statusEl.textContent = err.message;
+    });
+    setInterval(() => refresh().catch(() => {}), 15000);
+  </script>
+</body>
+</html>
