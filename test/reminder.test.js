@@ -39,7 +39,7 @@ describe("timezone and DST", () => {
 
 describe("active hours and days", () => {
   it("treats start_time as inclusive and end_time as exclusive", () => {
-    const settings = parseSettings({});
+    const settings = parseSettings({ test: "false" });
     const atStart = evaluateSchedule(settings, new Date("2026-01-15T08:00:00Z"));
     const beforeStart = evaluateSchedule(settings, new Date("2026-01-15T07:59:00Z"));
     const lastActive = evaluateSchedule(settings, new Date("2026-01-15T20:59:00Z"));
@@ -58,10 +58,10 @@ describe("active hours and days", () => {
     assert.deepEqual(parseDays("mon,wed,fri"), ["mon", "wed", "fri"]);
 
     const saturday = new Date("2026-01-17T10:00:00Z");
-    assert.equal(evaluateSchedule(parseSettings({ days: "weekdays" }), saturday).state, "quiet");
-    assert.equal(evaluateSchedule(parseSettings({ days: "weekends" }), saturday).active, true);
-    assert.equal(evaluateSchedule(parseSettings({ days: "sat,sun" }), saturday).active, true);
-    assert.equal(evaluateSchedule(parseSettings({ days: "all" }), saturday).active, true);
+    assert.equal(evaluateSchedule(parseSettings({ test: "false", days: "weekdays" }), saturday).state, "quiet");
+    assert.equal(evaluateSchedule(parseSettings({ test: "false", days: "weekends" }), saturday).active, true);
+    assert.equal(evaluateSchedule(parseSettings({ test: "false", days: "sat,sun" }), saturday).active, true);
+    assert.equal(evaluateSchedule(parseSettings({ test: "false", days: "all" }), saturday).active, true);
   });
 });
 
@@ -70,18 +70,18 @@ describe("chime, sound, and test mode", () => {
   const waitingNow = new Date("2026-01-15T08:30:00Z");
 
   it("includes sound only when chime is on and a reminder is due", () => {
-    const due = buildIndicatorPayload({ chime: "true", sound: "water2" }, dueNow);
+    const due = buildIndicatorPayload({ test: "false", chime: "true", sound: "water2" }, dueNow);
     assert.equal(due.sound.category, "notifications");
     assert.equal(due.sound.id, "water2");
     assert.equal(due.sound.repeat, 1);
     assert.equal(due.frames[0].text, "DRINK WATER");
     assert.ok(due.frames.length >= 3);
 
-    const chimeOff = buildIndicatorPayload({ chime: "off" }, dueNow);
+    const chimeOff = buildIndicatorPayload({ test: "false", chime: "off" }, dueNow);
     assert.equal(chimeOff.sound, undefined);
     assert.equal(chimeOff.frames[0].text, "DRINK WATER");
 
-    const waiting = buildIndicatorPayload({ chime: "true" }, waitingNow);
+    const waiting = buildIndicatorPayload({ test: "false", chime: "true" }, waitingNow);
     assert.equal(waiting.sound, undefined);
     assert.match(waiting.frames[0].text, /^NEXT \d+M$/);
   });
@@ -102,6 +102,27 @@ describe("chime, sound, and test mode", () => {
     const silent = buildIndicatorPayload({ test: "1", chime: "false" }, new Date("2026-01-15T23:15:00Z"));
     assert.equal(silent.sound, undefined);
     assert.equal(silent.frames[0].text, "DRINK WATER");
+  });
+
+  it("defaults to the due reminder when the query has no options", () => {
+    const quietHours = new Date("2026-01-15T23:15:00Z");
+    assert.equal(parseSettings({}).test, true);
+    const payload = buildIndicatorPayload({}, quietHours);
+    assert.equal(payload.frames[0].text, "DRINK WATER");
+    assert.equal(payload.sound.id, "water1");
+    assert.ok(payload.frames.length >= 3);
+  });
+
+  it("honours test=false and custom hours instead of the zero-option default", () => {
+    const quietHours = new Date("2026-01-15T23:15:00Z");
+    assert.equal(parseSettings({ test: "false" }).test, false);
+    const scheduled = buildIndicatorPayload({ test: "false" }, quietHours);
+    assert.equal(scheduled.frames[0].text, "OFF");
+    assert.equal(scheduled.sound, undefined);
+
+    assert.equal(parseSettings({ start_time: "09:00", end_time: "18:00" }).test, false);
+    const customHours = buildIndicatorPayload({ start_time: "09:00", end_time: "18:00" }, quietHours);
+    assert.equal(customHours.frames[0].text, "OFF");
   });
 
   it("sanitizes and uppercases the reminder message", () => {

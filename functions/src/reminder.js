@@ -183,6 +183,10 @@ export function parseSettings(query) {
   const params = queryToObject(query);
   const interval = parseInteger(params.interval, DEFAULTS.interval, 15, 240);
   const windowMinutes = parseInteger(params.window, DEFAULTS.window, 1, 30);
+  // A freshly deployed Indicator App often polls with no query options yet.
+  // Default test mode on in that case so the clock shows the reminder immediately.
+  // Any explicit query — including test=false or custom hours — keeps scheduled defaults.
+  const testFallback = Object.keys(params).length === 0;
   return {
     chime: parseBool(params.chime, DEFAULTS.chime),
     sound: resolveSound(params.sound),
@@ -194,7 +198,7 @@ export function parseSettings(query) {
     message: sanitizeMessage(params.message),
     window: Math.min(windowMinutes, Math.max(1, interval - 1)),
     icon: resolveIconOverride(params.icon),
-    test: parseBool(params.test, false),
+    test: parseBool(params.test, testFallback),
   };
 }
 

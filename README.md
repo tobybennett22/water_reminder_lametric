@@ -29,6 +29,8 @@ The Indicator App poll URL is:
 https://YOUR-APP.vercel.app/api/lametric
 ```
 
+Until query options are added in LaMetric Developer, that bare URL defaults to test mode and returns the due reminder so the clock can be checked immediately. After options are configured, the scheduled hours apply unless `test=true` is set.
+
 ### Vercel CLI (optional)
 
 ```bash
@@ -67,7 +69,7 @@ Optional query parameters the endpoint also accepts, if you want to add them lat
 | --- | --- |
 | `window` | Minutes after each interval boundary that still count as due (default `5`) |
 | `icon` | LaMetric icon id such as `a439` or `i1234` |
-| `test` | `true` or `1` forces the reminder animation and chime immediately |
+| `test` | `true` or `1` forces the reminder animation and chime immediately. With no query options at all, test mode defaults to on so a new poll URL can be checked straight away. Pass `test=false` to use the scheduled hours. |
 
 `days` also accepts a custom list such as `mon,wed,fri` if you change that field to Text.
 
@@ -105,6 +107,7 @@ Useful URLs:
 
 ```text
 http://localhost:3000/api/lametric
+http://localhost:3000/api/lametric?test=false
 http://localhost:3000/api/lametric?test=true
 http://localhost:3000/api/lametric?chime=false&interval=30&days=weekdays
 http://localhost:3000/health
@@ -128,7 +131,7 @@ npm run build:icons
 | `tz` | `Europe/London` | IANA timezone, DST-aware via `Intl.DateTimeFormat` |
 | `message` | `DRINK WATER` | Uppercased and cleaned for the LED display |
 | `window` | `5` | Due window after each interval boundary |
-| `test` | off | Forces the due state for a live preview on the clock |
+| `test` | on when the request has no query options; otherwise off | Forces the due state for a live preview on the clock. `test=false` restores the scheduled hours |
 
 Example due payload:
 
