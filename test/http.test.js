@@ -49,6 +49,14 @@ describe("HTTP endpoints", () => {
     assert.equal(payload.sound.id, "water1");
   });
 
+  it("returns the due reminder when called with no query parameters", async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/api/lametric`);
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.equal(payload.frames[0].text, "DRINK WATER");
+    assert.equal(payload.sound.id, "water1");
+  });
+
   it("omits sound when chime is off", async () => {
     const response = await fetch(`http://127.0.0.1:${port}/api/lametric?test=true&chime=false`);
     const payload = await response.json();
@@ -80,6 +88,15 @@ describe("Vercel handlers", () => {
     assert.equal(res.headers["Access-Control-Allow-Origin"], "*");
     const payload = JSON.parse(res.body);
     assert.equal(payload.sound.id, "bicycle");
+  });
+
+  it("returns the due reminder from api/lametric.js with an empty query", () => {
+    const res = mockRes();
+    handler({ method: "GET", query: {} }, res);
+    assert.equal(res.statusCode, 200);
+    const payload = JSON.parse(res.body);
+    assert.equal(payload.frames[0].text, "DRINK WATER");
+    assert.equal(payload.sound.id, "water1");
   });
 
   it("returns health JSON from api/health.js", () => {
