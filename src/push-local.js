@@ -5,7 +5,7 @@
 
 import https from "node:https";
 import { fileURLToPath } from "node:url";
-import { buildReminderFromQuery } from "./reminder.js";
+import { buildNotificationSound, buildReminderFromQuery, evaluateSchedule, parseSettings } from "./reminder.js";
 
 function requiredEnv(name) {
   const value = process.env[name];
@@ -17,13 +17,16 @@ function requiredEnv(name) {
 
 export function buildNotificationBody(query = { test: "true" }) {
   const payload = buildReminderFromQuery(query);
+  const settings = parseSettings(query);
+  const schedule = evaluateSchedule(settings);
+  const playSound = schedule.state === "due" && settings.chime;
   return {
     priority: "warning",
     icon_type: "info",
     model: {
       frames: payload.frames,
       cycles: 1,
-      ...(payload.sound ? { sound: payload.sound } : {}),
+      ...(playSound ? { sound: buildNotificationSound(query) } : {}),
     },
   };
 }

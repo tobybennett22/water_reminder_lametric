@@ -80,6 +80,25 @@ export function queryToObject(query) {
   return {};
 }
 
+export function isPlaceholderValue(value) {
+  const raw = String(value ?? "").trim();
+  return /^\$\{[^}]+\}$/.test(raw) || /^\{\{[^}]+\}\}$/.test(raw);
+}
+
+/** Drop empty keys and unsubstituted LaMetric URL placeholders such as `${chime}`. */
+export function normalizeQuery(query) {
+  const params = queryToObject(query);
+  const out = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (!key) continue;
+    if (value === undefined || value === null) continue;
+    const text = String(value).trim();
+    if (!text || isPlaceholderValue(text)) continue;
+    out[key] = value;
+  }
+  return out;
+}
+
 export function parseBool(value, fallback = true) {
   if (value === undefined || value === null || value === "") return fallback;
   const normalised = String(value).trim().toLowerCase();
@@ -180,7 +199,7 @@ export function resolveIconOverride(value) {
 }
 
 export function parseSettings(query) {
-  const params = queryToObject(query);
+  const params = normalizeQuery(query);
   const interval = parseInteger(params.interval, DEFAULTS.interval, 15, 240);
   const windowMinutes = parseInteger(params.window, DEFAULTS.window, 1, 30);
   // A freshly deployed Indicator App often polls with no query options yet.
@@ -323,15 +342,19 @@ export function buildIndicatorPayload(query, now = new Date()) {
     ];
   }
 
-  const payload = { frames };
-  if (schedule.state === "due" && settings.chime) {
-    payload.sound = {
-      category: "notifications",
-      id: settings.sound,
-      repeat: 1,
-    };
-  }
-  return payload;
+  // Indicator App poll and My Data DIY accept `{ frames: [...] }` only.
+  // Top-level `sound` belongs to the Local Notification API and can prevent
+  // LaMetric Time from rendering the polled frames.
+  return { frames };
+}
+
+export function buildNotificationSound(query) {
+  const settings = parseSettings(query);
+  return {
+    category: "notifications",
+    id: settings.sound,
+    repeat: 1,
+  };
 }
 
 export function buildReminderFromQuery(query, now = new Date()) {

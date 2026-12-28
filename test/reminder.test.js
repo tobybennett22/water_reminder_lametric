@@ -7,6 +7,7 @@ import {
   parseDays,
   parseSettings,
   resolveTimeZone,
+  normalizeQuery,
 } from "../src/reminder.js";
 
 describe("timezone and DST", () => {
@@ -69,13 +70,17 @@ describe("chime, sound, and test mode", () => {
   const dueNow = new Date("2026-01-15T08:02:00Z");
   const waitingNow = new Date("2026-01-15T08:30:00Z");
 
-  it("includes sound only when chime is on and a reminder is due", () => {
+  it("returns Indicator App frames without a notification sound object", () => {
     const due = buildIndicatorPayload({ test: "false", chime: "true", sound: "water2" }, dueNow);
-    assert.equal(due.sound.category, "notifications");
-    assert.equal(due.sound.id, "water2");
-    assert.equal(due.sound.repeat, 1);
+    assert.deepEqual(Object.keys(due), ["frames"]);
+    assert.equal(due.sound, undefined);
     assert.equal(due.frames[0].text, "DRINK WATER");
     assert.ok(due.frames.length >= 3);
+    for (const frame of due.frames) {
+      assert.deepEqual(Object.keys(frame).sort(), ["duration", "icon", "text"]);
+      assert.match(frame.icon, /^data:image\/gif;base64,/);
+      assert.ok(frame.duration > 0 && frame.duration <= 10000);
+    }
 
     const chimeOff = buildIndicatorPayload({ test: "false", chime: "off" }, dueNow);
     assert.equal(chimeOff.sound, undefined);
@@ -98,7 +103,7 @@ describe("chime, sound, and test mode", () => {
   it("forces the reminder due state with test=true", () => {
     const payload = buildIndicatorPayload({ test: "true", chime: "1" }, new Date("2026-01-15T23:15:00Z"));
     assert.equal(payload.frames[0].text, "DRINK WATER");
-    assert.equal(payload.sound.id, "water1");
+    assert.equal(payload.sound, undefined);
     const silent = buildIndicatorPayload({ test: "1", chime: "false" }, new Date("2026-01-15T23:15:00Z"));
     assert.equal(silent.sound, undefined);
     assert.equal(silent.frames[0].text, "DRINK WATER");
@@ -109,7 +114,7 @@ describe("chime, sound, and test mode", () => {
     assert.equal(parseSettings({}).test, true);
     const payload = buildIndicatorPayload({}, quietHours);
     assert.equal(payload.frames[0].text, "DRINK WATER");
-    assert.equal(payload.sound.id, "water1");
+    assert.equal(payload.sound, undefined);
     assert.ok(payload.frames.length >= 3);
   });
 
@@ -118,7 +123,7 @@ describe("chime, sound, and test mode", () => {
     assert.equal(parseSettings({ test: "false" }).test, false);
     const scheduled = buildIndicatorPayload({ test: "false" }, quietHours);
     assert.equal(scheduled.frames[0].text, "OFF");
-    assert.equal(scheduled.sound, undefined);
+    assert.deepEqual(Object.keys(scheduled), ["frames"]);
 
     assert.equal(parseSettings({ start_time: "09:00", end_time: "18:00" }).test, false);
     const customHours = buildIndicatorPayload({ start_time: "09:00", end_time: "18:00" }, quietHours);
@@ -133,5 +138,24 @@ describe("chime, sound, and test mode", () => {
   it("uses an icon override when provided", () => {
     const payload = buildIndicatorPayload({ test: "true", icon: "a439" }, dueNow);
     assert.equal(payload.frames[0].icon, "a439");
+  });
+
+  it("ignores unsubstituted LaMetric URL placeholders", () => {
+    const quietHours = new Date("2026-01-15T23:15:00Z");
+    const placeholderQuery = {
+      chime: "${chime}",
+      sound: "${sound}",
+      interval: "${interval}",
+      start_time: "${start_time}",
+      end_time: "${end_time}",
+      days: "${days}",
+      tz: "${tz}",
+      message: "${message}",
+    };
+    assert.deepEqual(normalizeQuery(placeholderQuery), {});
+    assert.equal(parseSettings(placeholderQuery).test, true);
+    const payload = buildIndicatorPayload(placeholderQuery, quietHours);
+    assert.equal(payload.frames[0].text, "DRINK WATER");
+    assert.equal(payload.sound, undefined);
   });
 });

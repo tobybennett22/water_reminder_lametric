@@ -46,7 +46,8 @@ describe("HTTP endpoints", () => {
     const payload = await response.json();
     assert.ok(Array.isArray(payload.frames));
     assert.equal(payload.frames[0].text, "DRINK WATER");
-    assert.equal(payload.sound.id, "water1");
+    assert.deepEqual(Object.keys(payload), ["frames"]);
+    assert.equal(payload.sound, undefined);
   });
 
   it("returns the due reminder when called with no query parameters", async () => {
@@ -54,13 +55,14 @@ describe("HTTP endpoints", () => {
     assert.equal(response.status, 200);
     const payload = await response.json();
     assert.equal(payload.frames[0].text, "DRINK WATER");
-    assert.equal(payload.sound.id, "water1");
+    assert.deepEqual(Object.keys(payload), ["frames"]);
   });
 
-  it("omits sound when chime is off", async () => {
-    const response = await fetch(`http://127.0.0.1:${port}/api/lametric?test=true&chime=false`);
+  it("omits notification-only fields even when chime is on", async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/api/lametric?test=true&chime=true`);
     const payload = await response.json();
     assert.equal(payload.sound, undefined);
+    assert.equal(payload.frames[0].text, "DRINK WATER");
   });
 
   it("serves a health check", async () => {
@@ -87,7 +89,9 @@ describe("Vercel handlers", () => {
     assert.equal(res.statusCode, 200);
     assert.equal(res.headers["Access-Control-Allow-Origin"], "*");
     const payload = JSON.parse(res.body);
-    assert.equal(payload.sound.id, "bicycle");
+    assert.deepEqual(Object.keys(payload), ["frames"]);
+    assert.equal(payload.frames[0].text, "DRINK WATER");
+    assert.equal(payload.sound, undefined);
   });
 
   it("returns the due reminder from api/lametric.js with an empty query", () => {
@@ -96,7 +100,7 @@ describe("Vercel handlers", () => {
     assert.equal(res.statusCode, 200);
     const payload = JSON.parse(res.body);
     assert.equal(payload.frames[0].text, "DRINK WATER");
-    assert.equal(payload.sound.id, "water1");
+    assert.deepEqual(Object.keys(payload), ["frames"]);
   });
 
   it("returns health JSON from api/health.js", () => {
