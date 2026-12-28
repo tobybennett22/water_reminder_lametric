@@ -23,17 +23,19 @@
       color: var(--ink);
     }
     main {
-      max-width: 980px;
+      max-width: 1080px;
       margin: 0 auto;
       padding: 28px 18px 48px;
     }
     h1 { margin: 0 0 8px; font-size: 1.6rem; }
+    h2 { margin: 0 0 10px; font-size: 1.1rem; }
     p.lead { color: var(--muted); margin-top: 0; }
     .layout {
       display: grid;
       grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
       gap: 20px;
     }
+    .stack { display: grid; gap: 20px; margin-top: 20px; }
     @media (max-width: 800px) {
       .layout { grid-template-columns: 1fr; }
     }
@@ -76,9 +78,7 @@
       color: #d7f6ff;
       white-space: nowrap;
     }
-    .ticker span {
-      display: inline-block;
-    }
+    .ticker span { display: inline-block; }
     .meta {
       color: var(--muted);
       font-size: 0.9rem;
@@ -86,13 +86,13 @@
       overflow-wrap: anywhere;
       word-break: break-word;
     }
-    form {
+    form, .grid-form {
       display: grid;
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       gap: 10px 12px;
     }
     label { display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; color: var(--muted); min-width: 0; }
-    input, select {
+    input, select, textarea {
       width: 100%;
       max-width: 100%;
       min-width: 0;
@@ -102,8 +102,9 @@
       border-radius: 8px;
       padding: 8px;
     }
+    textarea { min-height: 88px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem; }
     @media (max-width: 520px) {
-      form { grid-template-columns: 1fr; }
+      form, .grid-form { grid-template-columns: 1fr; }
       .ticker { font-size: 22px; letter-spacing: 1px; }
     }
     .full { grid-column: 1 / -1; }
@@ -130,7 +131,7 @@
       overflow-wrap: anywhere;
       word-break: break-word;
     }
-    .states { display: flex; gap: 8px; margin: 12px 0; }
+    .states { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
     .pill {
       border-radius: 999px;
       padding: 4px 10px;
@@ -139,22 +140,51 @@
       font-size: 0.8rem;
     }
     .pill.on { background: #16485c; color: #baf3ff; }
-    .copy-box {
-      margin-top: 14px;
-      display: grid;
-      gap: 8px;
-    }
-    .copy-box input {
+    .copy-box { margin-top: 14px; display: grid; gap: 8px; }
+    .copy-box input, .copy-box textarea {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
       font-size: 0.8rem;
     }
     .hint { color: var(--muted); font-size: 0.85rem; margin: 0; }
+    .progress {
+      margin-top: 14px;
+      background: #0b1020;
+      border-radius: 999px;
+      height: 14px;
+      overflow: hidden;
+    }
+    .progress > span {
+      display: block;
+      height: 100%;
+      width: 0;
+      background: linear-gradient(90deg, #1d7ea3, var(--accent));
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .stat {
+      background: #0e1426;
+      border-radius: 12px;
+      padding: 10px;
+    }
+    .stat strong { display: block; font-size: 1.15rem; }
+    .stat span { color: var(--muted); font-size: 0.78rem; }
+    @media (max-width: 700px) {
+      .stats { grid-template-columns: 1fr 1fr; }
+    }
+    ol.steps { color: var(--muted); padding-left: 18px; }
+    ol.steps li { margin: 6px 0; }
+    code { color: #baf3ff; overflow-wrap: anywhere; word-break: break-word; }
+    p, li, .hint, .lead { overflow-wrap: anywhere; word-break: break-word; }
   </style>
 </head>
 <body>
   <main>
     <h1>LaMetric Time Water Reminder</h1>
-    <p class="lead">Live 8×8 LED preview. For a Notify chime, point a Poll Indicator App or My Data DIY at <code>/api/lametric?mode=schedule</code>, then enable Notify in the LaMetric Time phone app. Do not create a Notification App — that type never polls this URL, so the clock will not keep these frames on screen.</p>
+    <p class="lead">Live 8×8 LED preview. For a Notify chime, point a Poll Indicator App or My Data DIY at <code>/api/lametric?mode=schedule</code>, then enable Notify in the LaMetric Time phone app. Do not create a Notification App for the always-on frames — that type never polls this URL. Optional tracking adds a daily goal bar, Android Health Connect sync, snooze, streaks, and richer Push / LAN nudges.</p>
     <div class="layout">
       <section class="card">
         <div class="device">
@@ -168,6 +198,14 @@
           <div class="pill" id="pill-due">Reminder due</div>
           <div class="pill" id="pill-wait">Between reminders</div>
           <div class="pill" id="pill-quiet">Quiet hours</div>
+          <div class="pill" id="pill-track">On track</div>
+        </div>
+        <div class="progress" aria-hidden="true"><span id="goal-bar"></span></div>
+        <div class="stats">
+          <div class="stat"><strong id="stat-total">0 ml</strong><span>Today</span></div>
+          <div class="stat"><strong id="stat-goal">2000 ml</strong><span>Daily goal</span></div>
+          <div class="stat"><strong id="stat-streak">0D STREAK</strong><span>Goal streak</span></div>
+          <div class="stat"><strong id="stat-nudge">Idle</strong><span>Nudge state</span></div>
         </div>
         <pre id="json">{}</pre>
       </section>
@@ -237,6 +275,41 @@
               <option value="countdown">Countdown NEXT MM</option>
             </select>
           </label>
+          <label>Goal (ml)
+            <input name="goal_ml" type="number" min="250" max="10000" value="2000" />
+          </label>
+          <label>Glass (ml)
+            <input name="glass_ml" type="number" min="50" max="2000" value="250" />
+          </label>
+          <label>Show goal bar
+            <select name="show_goal">
+              <option value="">Auto when tracking</option>
+              <option value="1">On</option>
+              <option value="0">Off</option>
+            </select>
+          </label>
+          <label>Show streak
+            <select name="show_streak">
+              <option value="0">Off</option>
+              <option value="1">On</option>
+            </select>
+          </label>
+          <label>Smart skip
+            <select name="smart_skip">
+              <option value="">Auto when tracking</option>
+              <option value="1">On</option>
+              <option value="0">Off</option>
+            </select>
+          </label>
+          <label>Icon style
+            <select name="icon_style">
+              <option value="gif">Custom GIFs</option>
+              <option value="id">LaMetric icon ids</option>
+            </select>
+          </label>
+          <label class="full">Optional API token
+            <input id="api-token" name="token" placeholder="Only needed if WATER_API_TOKEN is set" />
+          </label>
         </form>
         <div class="copy-box">
           <p class="hint">Paste this URL into LaMetric. Default hold-slot text changes once per reminder, so Notify chimes once and does not flip back to idle.</p>
@@ -252,6 +325,50 @@
           <button type="button" class="secondary" data-preset="idle">Preview static idle</button>
           <button type="button" class="secondary" data-preset="wait">Preview countdown</button>
           <button type="button" class="secondary" data-preset="quiet">Preview quiet</button>
+        </div>
+        <div class="row">
+          <button type="button" id="log-glass">Log a glass</button>
+          <button type="button" class="secondary" id="undo-glass">Undo last</button>
+          <button type="button" class="secondary" id="reset-today">Reset today</button>
+          <button type="button" class="secondary" id="snooze-30">Snooze 30m</button>
+        </div>
+      </section>
+    </div>
+
+    <div class="stack">
+      <section class="card">
+        <h2>LaMetric middle action button</h2>
+        <p class="hint">On the Indicator App, enable <strong>Take action when user clicks action button</strong>. The middle button sends a GET request. After a 200 response the clock shows a check mark and polls the frames again.</p>
+        <div class="copy-box">
+          <label>Log one glass
+            <input id="button-url" readonly />
+          </label>
+          <label>Undo last glass
+            <input id="undo-url" readonly />
+          </label>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Android Google Health / Health Connect sync</h2>
+        <p class="hint">Log water in the Google Health app so it writes Hydration records to Health Connect. Then forward those records to this app with Health Connect Webhook, Tasker, or MacroDroid.</p>
+        <ol class="steps">
+          <li>Install <strong>Health Connect</strong> and the <strong>Google Health</strong> app. In Google Health, log drinks from Health → Nutrition → Add Hydration.</li>
+          <li>Install <strong>Health Connect Webhook</strong> from Play Store package <code>com.hcwebhook.app</code> (GitHub <code>mcnaveen/health-connect-webhook</code>).</li>
+          <li>Grant Hydration read permission, enable the Hydration data type, and add a webhook URL of <code>/api/sync</code> with JSON delivery.</li>
+          <li>If <code>WATER_SYNC_TOKEN</code> is set, add a custom header <code>Authorization: Bearer YOUR_TOKEN</code> or append <code>?token=YOUR_TOKEN</code>.</li>
+          <li>Leave sync incremental. The webhook posts new records such as <code>{"hydration":[{"liters":0.25,"start_time":"...","end_time":"..."}]}</code>. This endpoint adds those liters as millilitres and ignores duplicate Health Connect ids.</li>
+        </ol>
+        <div class="copy-box">
+          <label>Health Connect Webhook URL
+            <input id="sync-url" readonly />
+          </label>
+          <label>Tasker / MacroDroid / curl daily total
+            <textarea id="sync-total" readonly></textarea>
+          </label>
+          <label>Tasker / curl incremental glass
+            <textarea id="sync-delta" readonly></textarea>
+          </label>
         </div>
       </section>
     </div>
@@ -269,29 +386,74 @@
     let frameTimer = null;
     let drawTimer = null;
 
+    function tokenQuery() {
+      const token = document.getElementById("api-token").value.trim();
+      return token ? `&token=${encodeURIComponent(token)}` : "";
+    }
+
     function queryFromForm() {
       const data = new FormData(form);
-      const params = new URLSearchParams(data);
+      const params = new URLSearchParams();
+      for (const [key, value] of data.entries()) {
+        if (key === "token") continue;
+        if (value === "") continue;
+        params.set(key, value);
+      }
       params.set("test", form.mode.value === "test" ? "true" : "false");
       return params;
     }
 
     function scheduleUrl() {
       const idle = form.idle.value === "hold" ? "" : `&idle=${encodeURIComponent(form.idle.value)}`;
-      return `${location.origin}/api/lametric?mode=schedule${idle}`;
+      const extras = [];
+      if (form.show_goal.value) extras.push(`show_goal=${encodeURIComponent(form.show_goal.value)}`);
+      if (form.show_streak.value === "1") extras.push("show_streak=1");
+      if (form.smart_skip.value) extras.push(`smart_skip=${encodeURIComponent(form.smart_skip.value)}`);
+      if (form.icon_style.value === "id") extras.push("icon_style=id");
+      const extra = extras.length ? `&${extras.join("&")}` : "";
+      return `${location.origin}/api/lametric?mode=schedule${idle}${extra}`;
     }
 
-    function updateScheduleUrl() {
+    function updateSetupUrls() {
       document.getElementById("schedule-url").value = scheduleUrl();
+      const token = tokenQuery();
+      document.getElementById("button-url").value = `${location.origin}/api/log?action=log&glass_ml=${encodeURIComponent(form.glass_ml.value)}${token}`;
+      document.getElementById("undo-url").value = `${location.origin}/api/log?action=undo${token}`;
+      document.getElementById("sync-url").value = `${location.origin}/api/sync${token ? `?token=${encodeURIComponent(document.getElementById("api-token").value.trim())}` : ""}`;
+      document.getElementById("sync-total").value = `POST ${location.origin}/api/sync\nContent-Type: application/json\n\n{"total_ml":1500,"tz":"Europe/London"}`;
+      document.getElementById("sync-delta").value = `POST ${location.origin}/api/sync\nContent-Type: application/json\n\n{"delta_ml":250}\n\n# or liters from Health Connect\n{"liters":0.25}`;
     }
 
-    function setPills(payload) {
+    function setPills(payload, hydration) {
       const first = payload.frames?.[0]?.text || "";
       const due = (payload.frames || []).length >= 3 || /^DRINK \d{2}:\d{2}$/.test(first) || first === "DRINK WATER";
       const quiet = first === "OFF HOURS" || first === "OFF";
-      document.getElementById("pill-due").classList.toggle("on", due && !quiet);
-      document.getElementById("pill-wait").classList.toggle("on", !due && !quiet);
+      const track = first === "ON TRACK" || first === "GOAL MET" || first === "SNOOZED";
+      document.getElementById("pill-due").classList.toggle("on", due && !quiet && !track);
+      document.getElementById("pill-wait").classList.toggle("on", !due && !quiet && !track);
       document.getElementById("pill-quiet").classList.toggle("on", quiet);
+      document.getElementById("pill-track").classList.toggle("on", track);
+      const total = hydration?.total_ml || 0;
+      const goal = hydration?.goal_ml || Number(form.goal_ml.value) || 2000;
+      document.getElementById("stat-total").textContent = `${total} ml`;
+      document.getElementById("stat-goal").textContent = `${goal} ml`;
+      document.getElementById("stat-streak").textContent = `${hydration?.streak || 0}D STREAK`;
+      const nudgeLabels = {
+        slot: "Reminder due",
+        repeat: "Repeat nudge",
+        recent_drink: "Recent drink",
+        on_track: "On track",
+        goal_met: "Goal met",
+        snoozed: "Snoozed",
+        logged_this_slot: "Logged",
+        waiting_repeat: "Waiting",
+        quiet: "Quiet hours",
+        idle: "Idle",
+        behind: "Behind pace",
+      };
+      const reason = hydration?.nudge?.reason || "idle";
+      document.getElementById("stat-nudge").textContent = nudgeLabels[reason] || reason;
+      document.getElementById("goal-bar").style.width = `${Math.min(100, Math.round((total / Math.max(1, goal)) * 100))}%`;
     }
 
     function drawIcon() {
@@ -306,8 +468,12 @@
       if (!frames.length) return;
       frameIndex = index % frames.length;
       const current = frames[frameIndex];
-      textEl.textContent = current.text || "";
-      if (current.icon && current.icon.startsWith("data:image")) {
+      if (current.goalData) {
+        textEl.textContent = `${current.goalData.current}/${current.goalData.end}${current.goalData.unit || ""}`;
+      } else {
+        textEl.textContent = current.text || "";
+      }
+      if (current.icon && String(current.icon).startsWith("data:image")) {
         img.src = current.icon;
       } else {
         img.removeAttribute("src");
@@ -319,8 +485,24 @@
       frameTimer = setTimeout(() => showFrame(frameIndex + 1), duration);
     }
 
+    async function refreshStatus() {
+      const params = new URLSearchParams({
+        tz: form.tz.value,
+        goal_ml: form.goal_ml.value,
+        glass_ml: form.glass_ml.value,
+        start_time: form.start_time.value,
+        end_time: form.end_time.value,
+        interval: form.interval.value,
+      });
+      const token = document.getElementById("api-token").value.trim();
+      if (token) params.set("token", token);
+      const response = await fetch(`/api/status?${params.toString()}`);
+      if (!response.ok) return null;
+      return response.json();
+    }
+
     async function refresh() {
-      updateScheduleUrl();
+      updateSetupUrls();
       const params = queryFromForm();
       const url = `/api/lametric?${params.toString()}`;
       statusEl.textContent = `GET ${url}`;
@@ -328,8 +510,24 @@
       const payload = await response.json();
       frames = payload.frames || [];
       jsonEl.textContent = JSON.stringify(payload, null, 2);
-      setPills(payload);
+      const hydration = await refreshStatus().catch(() => null);
+      setPills(payload, hydration);
       showFrame(0);
+    }
+
+    async function postAction(path) {
+      const url = new URL(path, location.origin);
+      url.searchParams.set("tz", form.tz.value);
+      url.searchParams.set("goal_ml", form.goal_ml.value);
+      url.searchParams.set("glass_ml", form.glass_ml.value);
+      const token = document.getElementById("api-token").value.trim();
+      if (token) url.searchParams.set("token", token);
+      const response = await fetch(url, { method: "POST" });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || `Request failed (${response.status})`);
+      }
+      await refresh();
     }
 
     img.addEventListener("load", drawIcon);
@@ -338,8 +536,20 @@
       statusEl.textContent = err.message;
     }));
     document.getElementById("refresh").addEventListener("click", () => refresh());
+    document.getElementById("log-glass").addEventListener("click", () => postAction("/api/log").catch((err) => {
+      statusEl.textContent = err.message;
+    }));
+    document.getElementById("undo-glass").addEventListener("click", () => postAction("/api/log?action=undo").catch((err) => {
+      statusEl.textContent = err.message;
+    }));
+    document.getElementById("reset-today").addEventListener("click", () => postAction("/api/log?action=reset").catch((err) => {
+      statusEl.textContent = err.message;
+    }));
+    document.getElementById("snooze-30").addEventListener("click", () => postAction("/api/snooze?minutes=30").catch((err) => {
+      statusEl.textContent = err.message;
+    }));
     document.getElementById("copy-url").addEventListener("click", async () => {
-      updateScheduleUrl();
+      updateSetupUrls();
       const url = scheduleUrl();
       try {
         await navigator.clipboard.writeText(url);

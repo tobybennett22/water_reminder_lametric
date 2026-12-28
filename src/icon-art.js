@@ -207,6 +207,81 @@ export const WATER_QUIET_ROWS = [
   ],
 ];
 
+export const WATER_EMPTY_ROWS = [
+  [
+    "...BB...",
+    "..B..B..",
+    ".B....B.",
+    ".B....B.",
+    ".B....B.",
+    "..B..B..",
+    "...BB...",
+    "........",
+  ],
+];
+
+export const WATER_LOW_ROWS = [
+  [
+    "...BB...",
+    "..B..B..",
+    ".B....B.",
+    ".B....B.",
+    ".B.CC.B.",
+    "..BCCB..",
+    "...BB...",
+    "........",
+  ],
+];
+
+export const WATER_MID_ROWS = [
+  [
+    "...BB...",
+    "..B..B..",
+    ".B....B.",
+    ".BCCCCB.",
+    ".BCCCCB.",
+    "..BCCB..",
+    "...BB...",
+    "........",
+  ],
+];
+
+export const WATER_HIGH_ROWS = [
+  [
+    "...BB...",
+    "..BCCB..",
+    ".BCCCCB.",
+    ".BCCWCB.",
+    ".BCCCCB.",
+    "..BCCB..",
+    "...BB...",
+    "........",
+  ],
+];
+
+export const WATER_GOAL_ROWS = [
+  [
+    "...BB..W",
+    "..BCCB..",
+    ".BCCCCB.",
+    ".BCWWCB.",
+    ".BCCCCB.",
+    "..BCCB..",
+    "...BB...",
+    "........",
+  ],
+  [
+    "...BB...",
+    "..BCCB.W",
+    ".BCCCCB.",
+    ".BCWWCB.",
+    ".BCCCCB.",
+    "..BCCB..",
+    "...BB...",
+    "........",
+  ],
+];
+
 export function waterFillFrames() {
   return WATER_FILL_ROWS.map((rows) => rowsToIndices(rows, FILL_CHARS));
 }
@@ -217,4 +292,24 @@ export function waterDropFrames() {
 
 export function waterQuietFrames() {
   return WATER_QUIET_ROWS.map((rows) => rowsToIndices(rows, QUIET_CHARS));
+}
+
+export function waterEmptyFrames() {
+  return WATER_EMPTY_ROWS.map((rows) => rowsToIndices(rows, DROP_CHARS));
+}
+
+export function waterLowFrames() {
+  return WATER_LOW_ROWS.map((rows) => rowsToIndices(rows, DROP_CHARS));
+}
+
+export function waterMidFrames() {
+  return WATER_MID_ROWS.map((rows) => rowsToIndices(rows, DROP_CHARS));
+}
+
+export function waterHighFrames() {
+  return WATER_HIGH_ROWS.map((rows) => rowsToIndices(rows, DROP_CHARS));
+}
+
+export function waterGoalFrames() {
+  return WATER_GOAL_ROWS.map((rows) => rowsToIndices(rows, DROP_CHARS));
 }

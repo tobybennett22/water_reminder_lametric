@@ -1,4 +1,5 @@
-import { corsPreflight, handleHealth, handleLametricQuery } from "../src/http.js";
+import { corsPreflight, dispatchApi } from "../src/http.js";
+import { headerObject, readFetchBody } from "../src/request.js";
 
 function toResponse(result) {
   return new Response(result.body, {
@@ -11,15 +12,15 @@ export default {
   async fetch(request) {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return toResponse(corsPreflight());
-    if (url.pathname === "/health" || url.pathname === "/api/health") {
-      return toResponse(handleHealth());
-    }
-    if (url.pathname === "/" || url.pathname === "/api/lametric" || url.pathname === "/api/lametric/") {
-      return toResponse(handleLametricQuery(url.searchParams));
-    }
-    return new Response(JSON.stringify({ error: "not_found" }), {
-      status: 404,
-      headers: { "Content-Type": "application/json; charset=utf-8" },
+    const body = request.method === "GET" || request.method === "HEAD" ? {} : await readFetchBody(request);
+    const pathname = url.pathname === "/" ? "/api/lametric" : url.pathname;
+    const result = await dispatchApi({
+      method: request.method,
+      pathname,
+      query: url.searchParams,
+      headers: headerObject(request.headers),
+      body,
     });
+    return toResponse(result);
   },
 };

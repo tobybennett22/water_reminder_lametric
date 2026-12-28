@@ -2,7 +2,8 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import { applyNodeResponse, corsPreflight, handleHealth, handleLametricQuery } from "./http.js";
+import { applyNodeResponse, corsPreflight, dispatchApi } from "./http.js";
+import { headerObject, readNodeBody } from "./request.js";
 
 const root = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const previewFile = join(root, "preview", "index.html");
@@ -36,20 +37,12 @@ export function createAppServer() {
         applyNodeResponse(res, corsPreflight());
         return;
       }
-      if (req.method !== "GET" && req.method !== "HEAD") {
-        send(res, 405, { "Content-Type": "application/json; charset=utf-8" }, JSON.stringify({ error: "method_not_allowed" }));
-        return;
-      }
 
-      if (url.pathname === "/api/lametric" || url.pathname === "/api/lametric/") {
-        applyNodeResponse(res, handleLametricQuery(url.searchParams));
-        return;
-      }
-      if (url.pathname === "/health" || url.pathname === "/api/health") {
-        applyNodeResponse(res, handleHealth());
-        return;
-      }
       if (url.pathname === "/" || url.pathname === "/preview" || url.pathname === "/preview/") {
+        if (req.method !== "GET" && req.method !== "HEAD") {
+          send(res, 405, { "Content-Type": "application/json; charset=utf-8" }, JSON.stringify({ error: "method_not_allowed" }));
+          return;
+        }
         await serveFile(res, previewFile);
         return;
       }
@@ -63,7 +56,15 @@ export function createAppServer() {
         return;
       }
 
-      send(res, 404, { "Content-Type": "application/json; charset=utf-8" }, JSON.stringify({ error: "not_found" }));
+      const body = req.method === "GET" || req.method === "HEAD" ? {} : await readNodeBody(req);
+      const result = await dispatchApi({
+        method: req.method,
+        pathname: url.pathname,
+        query: url.searchParams,
+        headers: headerObject(req.headers),
+        body,
+      });
+      applyNodeResponse(res, result);
     } catch (error) {
       send(res, 500, { "Content-Type": "application/json; charset=utf-8" }, JSON.stringify({ error: "server_error", message: error.message }));
     }

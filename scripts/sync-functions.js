@@ -6,7 +6,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dest = join(root, "functions", "src");
 
 await mkdir(dest, { recursive: true });
-for (const file of ["reminder.js", "icons.js", "http.js"]) {
+for (const file of ["reminder.js", "icons.js", "http.js", "store.js", "hydration.js", "auth.js", "request.js", "notify.js"]) {
   await cp(join(root, "src", file), join(dest, file));
 }
-console.log("Synced src/{reminder,icons,http}.js into functions/src");
+console.log("Synced src modules into functions/src");
