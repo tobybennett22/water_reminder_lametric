@@ -232,13 +232,14 @@
           </label>
           <label>Idle text
             <select name="idle">
-              <option value="static" selected>Static WATER OK</option>
+              <option value="hold" selected>Hold slot DRINK HH:MM</option>
+              <option value="static">Static HYDRATED</option>
               <option value="countdown">Countdown NEXT MM</option>
             </select>
           </label>
         </form>
         <div class="copy-box">
-          <p class="hint">Paste this URL into LaMetric. Static idle text lets Notify chime once when the reminder becomes DRINK WATER.</p>
+          <p class="hint">Paste this URL into LaMetric. Default hold-slot text changes once per reminder, so Notify chimes once and does not flip back to idle.</p>
           <input id="schedule-url" readonly />
           <div class="row">
             <button type="button" id="copy-url">Copy schedule URL</button>
@@ -247,6 +248,7 @@
         <div class="row">
           <button type="button" id="refresh">Refresh now</button>
           <button type="button" class="secondary" data-preset="due">Preview due</button>
+          <button type="button" class="secondary" data-preset="hold">Preview hold slot</button>
           <button type="button" class="secondary" data-preset="idle">Preview static idle</button>
           <button type="button" class="secondary" data-preset="wait">Preview countdown</button>
           <button type="button" class="secondary" data-preset="quiet">Preview quiet</button>
@@ -275,7 +277,7 @@
     }
 
     function scheduleUrl() {
-      const idle = form.idle.value === "countdown" ? "&idle=countdown" : "";
+      const idle = form.idle.value === "hold" ? "" : `&idle=${encodeURIComponent(form.idle.value)}`;
       return `${location.origin}/api/lametric?mode=schedule${idle}`;
     }
 
@@ -285,7 +287,7 @@
 
     function setPills(payload) {
       const first = payload.frames?.[0]?.text || "";
-      const due = (payload.frames || []).length >= 3;
+      const due = (payload.frames || []).length >= 3 || /^DRINK \d{2}:\d{2}$/.test(first) || first === "DRINK WATER";
       const quiet = first === "OFF HOURS" || first === "OFF";
       document.getElementById("pill-due").classList.toggle("on", due && !quiet);
       document.getElementById("pill-wait").classList.toggle("on", !due && !quiet);
@@ -356,7 +358,7 @@
         if (preset === "quiet") {
           form.start_time.value = "08:00";
           form.end_time.value = "08:01";
-          form.idle.value = "static";
+          form.idle.value = "hold";
         } else if (preset === "wait") {
           form.start_time.value = "00:00";
           form.end_time.value = "23:59";
@@ -367,6 +369,10 @@
           form.end_time.value = "23:59";
           form.window.value = "1";
           form.idle.value = "static";
+        } else if (preset === "hold") {
+          form.start_time.value = "00:00";
+          form.end_time.value = "23:59";
+          form.idle.value = "hold";
         } else if (preset === "due") {
           form.start_time.value = "08:00";
           form.end_time.value = "21:00";

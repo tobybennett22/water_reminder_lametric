@@ -15,8 +15,8 @@ export const DEFAULTS = {
   tz: "Europe/London",
   message: "DRINK WATER",
   window: 5,
-  idle: "static",
-  idleText: "WATER OK",
+  idle: "hold",
+  idleText: "HYDRATED",
   quietText: "OFF HOURS",
 };
 
@@ -210,7 +210,9 @@ export function resolveMode(value) {
 
 export function resolveIdle(value) {
   const idle = String(value ?? DEFAULTS.idle).trim().toLowerCase();
-  return idle === "countdown" ? "countdown" : "static";
+  if (idle === "countdown") return "countdown";
+  if (idle === "static") return "static";
+  return "hold";
 }
 
 export function parseSettings(query) {
@@ -271,6 +273,16 @@ function windowOffset(minutes, startMinutes, endMinutes) {
   return minutes + 1440 - startMinutes;
 }
 
+export function currentSlotStartMinutes(parts, settings) {
+  const offset = windowOffset(parts.minutes, settings.startMinutes, settings.endMinutes);
+  const slotIndex = Math.floor(offset / settings.interval);
+  return (settings.startMinutes + slotIndex * settings.interval) % 1440;
+}
+
+export function holdSlotText(parts, settings) {
+  return `DRINK ${formatHm(currentSlotStartMinutes(parts, settings))}`;
+}
+
 function activeDayForMoment(parts, settings) {
   if (!isOvernightWindow(settings.startMinutes, settings.endMinutes)) {
     return settings.days.includes(parts.weekday);
@@ -303,10 +315,12 @@ export function evaluateSchedule(settings, now = new Date()) {
 
   let due = false;
   let minutesToNext = settings.interval;
+  let slotStartMinutes = settings.startMinutes;
 
   if (active) {
     const offset = windowOffset(parts.minutes, settings.startMinutes, settings.endMinutes);
     const slot = ((offset % settings.interval) + settings.interval) % settings.interval;
+    slotStartMinutes = currentSlotStartMinutes(parts, settings);
     due = slot < settings.window;
     minutesToNext = slot === 0 ? settings.interval : settings.interval - slot;
     const remainingInWindow = isOvernightWindow(settings.startMinutes, settings.endMinutes)
@@ -328,6 +342,8 @@ export function evaluateSchedule(settings, now = new Date()) {
     active: settings.test ? true : active,
     due,
     minutesToNext: Math.max(1, minutesToNext),
+    slotStartMinutes,
+    slotText: `DRINK ${formatHm(slotStartMinutes)}`,
     nextActiveLabel: findNextActiveStart(parts, settings),
     state: due || settings.test ? "due" : active ? "waiting" : "quiet",
   };
@@ -347,26 +363,30 @@ export function buildIndicatorPayload(query, now = new Date()) {
   const quietIcon = settings.icon || ICONS.quiet;
 
   let frames;
-  if (schedule.state === "due") {
+  if (settings.test) {
     frames = [
       frame(fillIcon, settings.message, 4000),
       frame(fillIcon, "STAY HYDRATED", 3000),
       frame(dropIcon, "CHEERS", 2500),
     ];
-  } else if (schedule.state === "waiting") {
-    // Static idle text stays identical across polls so LaMetric Notify
-    // chimes only when the reminder becomes due. Countdown is opt-in.
-    const idleText = settings.idle === "countdown"
-      ? `NEXT ${schedule.minutesToNext}M`
-      : DEFAULTS.idleText;
-    frames = [frame(dropIcon, idleText)];
-  } else if (settings.idle === "countdown") {
+  } else if (schedule.state === "quiet") {
+    frames = settings.idle === "countdown"
+      ? [frame(quietIcon, "OFF"), frame(quietIcon, schedule.nextActiveLabel)]
+      : [frame(quietIcon, DEFAULTS.quietText)];
+  } else if (settings.idle === "hold") {
+    // Hold the current reminder slot until the next slot so Notify
+    // chimes once when the text changes, and never flips back to idle.
+    frames = [frame(fillIcon, schedule.slotText)];
+  } else if (schedule.state === "due") {
     frames = [
-      frame(quietIcon, "OFF"),
-      frame(quietIcon, schedule.nextActiveLabel),
+      frame(fillIcon, settings.message, 4000),
+      frame(fillIcon, "STAY HYDRATED", 3000),
+      frame(dropIcon, "CHEERS", 2500),
     ];
+  } else if (settings.idle === "countdown") {
+    frames = [frame(dropIcon, `NEXT ${schedule.minutesToNext}M`)];
   } else {
-    frames = [frame(quietIcon, DEFAULTS.quietText)];
+    frames = [frame(dropIcon, DEFAULTS.idleText)];
   }
 
   // Indicator App poll and My Data DIY accept `{ frames: [...] }` only.
