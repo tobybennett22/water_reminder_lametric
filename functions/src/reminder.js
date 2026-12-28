@@ -3,7 +3,7 @@
  * No I/O besides Intl timezone evaluation.
  */
 
-import { ICONS } from "./icons.js";
+import { ICONS, LAMETRIC_ICON_IDS } from "./icons.js";
 
 export const DEFAULTS = {
   chime: true,
@@ -237,9 +237,15 @@ export function parseSettings(query) {
     message: sanitizeMessage(params.message),
     window: Math.min(windowMinutes, Math.max(1, interval - 1)),
     icon: resolveIconOverride(params.icon),
+    iconStyle: String(params.icon_style ?? "gif").trim().toLowerCase() === "id" ? "id" : "gif",
     mode,
     idle: resolveIdle(params.idle),
     test: parseBool(params.test, testFallback),
+    showGoal: params.show_goal === undefined ? null : parseBool(params.show_goal, false),
+    showStreak: parseBool(params.show_streak, false),
+    smartSkip: params.smart_skip,
+    goalMl: parseInteger(params.goal_ml, 2000, 250, 10000),
+    glassMl: parseInteger(params.glass_ml, 250, 50, 2000),
   };
 }
 
@@ -355,7 +361,75 @@ function frame(icon, text, duration) {
   return item;
 }
 
-export function buildIndicatorPayload(query, now = new Date()) {
+function goalFrame(icon, current, goal, duration) {
+  const item = {
+    icon,
+    goalData: {
+      start: 0,
+      current: Math.max(0, Math.round(Number(current) || 0)),
+      end: Math.max(1, Math.round(Number(goal) || 2000)),
+      unit: "ml",
+    },
+  };
+  if (duration) item.duration = duration;
+  return item;
+}
+
+function progressLevel(totalMl, goalMl) {
+  const goal = Math.max(1, Number(goalMl) || 2000);
+  const ratio = Math.max(0, Number(totalMl) || 0) / goal;
+  if (ratio <= 0) return "empty";
+  if (ratio < 0.25) return "low";
+  if (ratio < 0.5) return "mid";
+  if (ratio < 1) return "high";
+  return "goal";
+}
+
+function hydrationIcon(settings, hydration, due) {
+  if (settings.icon) return settings.icon;
+  if (!hydration) return null;
+  const level = due ? "drop" : progressLevel(hydration.total_ml, hydration.goal_ml);
+  if (settings.iconStyle === "id") return LAMETRIC_ICON_IDS[level] || LAMETRIC_ICON_IDS.drop;
+  if (due) return ICONS.drop;
+  return ICONS[level] || ICONS.drop;
+}
+
+function skipText(reason) {
+  if (reason === "goal_met") return "GOAL MET";
+  if (reason === "snoozed") return "SNOOZED";
+  return "ON TRACK";
+}
+
+function applyHydrationFrames(frames, settings, schedule, hydration) {
+  if (!hydration) return frames;
+  const tracking = Boolean(hydration.tracking_active);
+  const showGoal = settings.showGoal === true || (settings.showGoal !== false && tracking) || Boolean(hydration.show_goal);
+  const showStreak = settings.showStreak || Boolean(hydration.show_streak);
+  const skip = hydration.skip;
+  const useDynamic = tracking || showGoal || showStreak;
+  if (!useDynamic && !skip?.skip) return frames;
+
+  const due = schedule.state === "due" && !(skip?.skip);
+  const icon = hydrationIcon(settings, hydration, due) || frames[0]?.icon;
+  let next = frames.map((item) => ({ ...item, icon: settings.icon || (useDynamic ? icon : item.icon) }));
+
+  if (skip?.skip && !settings.test && schedule.state !== "quiet") {
+    // Keep a single stable skip label so idle=hold still chimes at most once
+    // when the clock moves from the slot reminder onto the on-track frame.
+    next = [frame(icon, skipText(skip.reason))];
+  }
+
+  if (showGoal) {
+    next = [...next, goalFrame(icon, hydration.total_ml, hydration.goal_ml, 4000)];
+  }
+  if (showStreak) {
+    const streak = Math.max(0, Number(hydration.streak) || 0);
+    next = [...next, frame(icon, `${streak}D STREAK`, 3000)];
+  }
+  return next;
+}
+
+export function buildIndicatorPayload(query, now = new Date(), hydration = null) {
   const settings = parseSettings(query);
   const schedule = evaluateSchedule(settings, now);
   const fillIcon = settings.icon || ICONS.fill;
@@ -389,6 +463,8 @@ export function buildIndicatorPayload(query, now = new Date()) {
     frames = [frame(dropIcon, DEFAULTS.idleText)];
   }
 
+  frames = applyHydrationFrames(frames, settings, schedule, hydration);
+
   // Indicator App poll and My Data DIY accept `{ frames: [...] }` only.
   // Top-level `sound` belongs to the Local Notification API and can prevent
   // LaMetric Time from rendering the polled frames.
@@ -404,8 +480,8 @@ export function buildNotificationSound(query) {
   };
 }
 
-export function buildReminderFromQuery(query, now = new Date()) {
-  return buildIndicatorPayload(query, now);
+export function buildReminderFromQuery(query, now = new Date(), hydration = null) {
+  return buildIndicatorPayload(query, now, hydration);
 }
 
 export { weekdayFromYmd };

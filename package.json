@@ -13,6 +13,7 @@
     "test": "node --test",
     "build:icons": "node src/build-icons.js",
     "push:local": "node src/push-local.js",
+    "nudge:local": "node scripts/local-lametric-nudge.mjs",
     "sync:functions": "node scripts/sync-functions.js"
   }
 }

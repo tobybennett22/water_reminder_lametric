@@ -1,5 +1,6 @@
 import { onRequest } from "firebase-functions/v2/https";
-import { corsPreflight, handleHealth, handleLametricQuery } from "./src/http.js";
+import { corsPreflight, dispatchApi } from "./src/http.js";
+import { headerObject, readNodeBody } from "./src/request.js";
 
 function send(res, result) {
   res.set(result.headers);
@@ -12,16 +13,20 @@ export const lametric = onRequest(
     cors: true,
     invoker: "public",
   },
-  (req, res) => {
+  async (req, res) => {
     if (req.method === "OPTIONS") {
       send(res, corsPreflight());
       return;
     }
     const path = req.path || "/";
-    if (path === "/health" || path.endsWith("/health")) {
-      send(res, handleHealth());
-      return;
-    }
-    send(res, handleLametricQuery(req.query || {}));
+    const body = req.method === "GET" || req.method === "HEAD" ? {} : await readNodeBody(req);
+    const result = await dispatchApi({
+      method: req.method,
+      pathname: path === "/" ? "/api/lametric" : path,
+      query: req.query || {},
+      headers: headerObject(req.headers),
+      body,
+    });
+    send(res, result);
   },
 );
