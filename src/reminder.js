@@ -15,6 +15,9 @@ export const DEFAULTS = {
   tz: "Europe/London",
   message: "DRINK WATER",
   window: 5,
+  idle: "static",
+  idleText: "WATER OK",
+  quietText: "OFF HOURS",
 };
 
 export const NOTIFICATION_SOUNDS = new Set([
@@ -198,14 +201,29 @@ export function resolveIconOverride(value) {
   return null;
 }
 
+export function resolveMode(value) {
+  const mode = String(value ?? "").trim().toLowerCase();
+  if (mode === "schedule" || mode === "scheduled") return "schedule";
+  if (mode === "test") return "test";
+  return null;
+}
+
+export function resolveIdle(value) {
+  const idle = String(value ?? DEFAULTS.idle).trim().toLowerCase();
+  return idle === "countdown" ? "countdown" : "static";
+}
+
 export function parseSettings(query) {
   const params = normalizeQuery(query);
   const interval = parseInteger(params.interval, DEFAULTS.interval, 15, 240);
   const windowMinutes = parseInteger(params.window, DEFAULTS.window, 1, 30);
+  const mode = resolveMode(params.mode);
   // A freshly deployed Indicator App often polls with no query options yet.
   // Default test mode on in that case so the clock shows the reminder immediately.
-  // Any explicit query — including test=false or custom hours — keeps scheduled defaults.
-  const testFallback = Object.keys(params).length === 0;
+  // ?mode=schedule (and any other explicit query) uses the real timetable.
+  let testFallback = Object.keys(params).length === 0;
+  if (mode === "schedule") testFallback = false;
+  if (mode === "test") testFallback = true;
   return {
     chime: parseBool(params.chime, DEFAULTS.chime),
     sound: resolveSound(params.sound),
@@ -217,6 +235,8 @@ export function parseSettings(query) {
     message: sanitizeMessage(params.message),
     window: Math.min(windowMinutes, Math.max(1, interval - 1)),
     icon: resolveIconOverride(params.icon),
+    mode,
+    idle: resolveIdle(params.idle),
     test: parseBool(params.test, testFallback),
   };
 }
@@ -334,12 +354,19 @@ export function buildIndicatorPayload(query, now = new Date()) {
       frame(dropIcon, "CHEERS", 2500),
     ];
   } else if (schedule.state === "waiting") {
-    frames = [frame(dropIcon, `NEXT ${schedule.minutesToNext}M`)];
-  } else {
+    // Static idle text stays identical across polls so LaMetric Notify
+    // chimes only when the reminder becomes due. Countdown is opt-in.
+    const idleText = settings.idle === "countdown"
+      ? `NEXT ${schedule.minutesToNext}M`
+      : DEFAULTS.idleText;
+    frames = [frame(dropIcon, idleText)];
+  } else if (settings.idle === "countdown") {
     frames = [
       frame(quietIcon, "OFF"),
       frame(quietIcon, schedule.nextActiveLabel),
     ];
+  } else {
+    frames = [frame(quietIcon, DEFAULTS.quietText)];
   }
 
   // Indicator App poll and My Data DIY accept `{ frames: [...] }` only.

@@ -79,6 +79,22 @@ describe("HTTP endpoints", () => {
     assert.match(response.headers.get("content-type"), /text\/html/);
     const html = await response.text();
     assert.match(html, /LaMetric Time Water Reminder/);
+    assert.match(html, /mode=schedule/);
+    assert.match(html, /idle=countdown/);
+  });
+
+  it("keeps scheduled idle text static unless countdown is requested", async () => {
+    const idle = await fetch(`http://127.0.0.1:${port}/api/lametric?mode=schedule&test=false&start_time=00:00&end_time=23:59&window=1`);
+    const idlePayload = await idle.json();
+    if (idlePayload.frames[0].text !== "DRINK WATER") {
+      assert.equal(idlePayload.frames[0].text, "WATER OK");
+    }
+
+    const countdown = await fetch(`http://127.0.0.1:${port}/api/lametric?mode=schedule&idle=countdown&start_time=00:00&end_time=23:59&window=1`);
+    const countdownPayload = await countdown.json();
+    if (countdownPayload.frames[0].text !== "DRINK WATER") {
+      assert.match(countdownPayload.frames[0].text, /^NEXT \d+M$/);
+    }
   });
 });
 
@@ -101,6 +117,15 @@ describe("Vercel handlers", () => {
     const payload = JSON.parse(res.body);
     assert.equal(payload.frames[0].text, "DRINK WATER");
     assert.deepEqual(Object.keys(payload), ["frames"]);
+  });
+
+  it("returns scheduled frames from api/lametric.js for mode=schedule", () => {
+    const res = mockRes();
+    handler({ method: "GET", query: { mode: "schedule" } }, res);
+    assert.equal(res.statusCode, 200);
+    const payload = JSON.parse(res.body);
+    assert.deepEqual(Object.keys(payload), ["frames"]);
+    assert.ok(["DRINK WATER", "WATER OK", "OFF HOURS"].includes(payload.frames[0].text));
   });
 
   it("returns health JSON from api/health.js", () => {

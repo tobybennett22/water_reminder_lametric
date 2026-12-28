@@ -88,7 +88,7 @@ describe("chime, sound, and test mode", () => {
 
     const waiting = buildIndicatorPayload({ test: "false", chime: "true" }, waitingNow);
     assert.equal(waiting.sound, undefined);
-    assert.match(waiting.frames[0].text, /^NEXT \d+M$/);
+    assert.equal(waiting.frames[0].text, "WATER OK");
   });
 
   it("accepts boolean chime aliases", () => {
@@ -122,12 +122,12 @@ describe("chime, sound, and test mode", () => {
     const quietHours = new Date("2026-01-15T23:15:00Z");
     assert.equal(parseSettings({ test: "false" }).test, false);
     const scheduled = buildIndicatorPayload({ test: "false" }, quietHours);
-    assert.equal(scheduled.frames[0].text, "OFF");
+    assert.equal(scheduled.frames[0].text, "OFF HOURS");
     assert.deepEqual(Object.keys(scheduled), ["frames"]);
 
     assert.equal(parseSettings({ start_time: "09:00", end_time: "18:00" }).test, false);
     const customHours = buildIndicatorPayload({ start_time: "09:00", end_time: "18:00" }, quietHours);
-    assert.equal(customHours.frames[0].text, "OFF");
+    assert.equal(customHours.frames[0].text, "OFF HOURS");
   });
 
   it("sanitizes and uppercases the reminder message", () => {
@@ -157,5 +157,68 @@ describe("chime, sound, and test mode", () => {
     const payload = buildIndicatorPayload(placeholderQuery, quietHours);
     assert.equal(payload.frames[0].text, "DRINK WATER");
     assert.equal(payload.sound, undefined);
+  });
+});
+
+describe("schedule mode and Notify-friendly idle text", () => {
+  const dueNow = new Date("2026-01-15T08:02:00Z");
+  const idleA = new Date("2026-01-15T08:30:00Z");
+  const idleB = new Date("2026-01-15T08:31:00Z");
+  const quietA = new Date("2026-01-15T23:15:00Z");
+  const quietB = new Date("2026-01-15T23:16:00Z");
+
+  it("keeps bare /api/lametric in test mode", () => {
+    assert.equal(parseSettings({}).test, true);
+    assert.equal(buildIndicatorPayload({}, quietA).frames[0].text, "DRINK WATER");
+  });
+
+  it("uses the real timetable for mode=schedule", () => {
+    assert.equal(parseSettings({ mode: "schedule" }).test, false);
+    assert.equal(parseSettings({ mode: "schedule" }).idle, "static");
+    const due = buildIndicatorPayload({ mode: "schedule" }, dueNow);
+    assert.equal(due.frames[0].text, "DRINK WATER");
+    const idle = buildIndicatorPayload({ mode: "schedule" }, idleA);
+    assert.equal(idle.frames[0].text, "WATER OK");
+    const quiet = buildIndicatorPayload({ mode: "schedule" }, quietA);
+    assert.equal(quiet.frames[0].text, "OFF HOURS");
+  });
+
+  it("keeps static idle text identical across consecutive minutes", () => {
+    const first = buildIndicatorPayload({ mode: "schedule" }, idleA);
+    const second = buildIndicatorPayload({ mode: "schedule" }, idleB);
+    assert.equal(first.frames[0].text, "WATER OK");
+    assert.equal(second.frames[0].text, "WATER OK");
+    assert.deepEqual(first.frames.map((frame) => frame.text), second.frames.map((frame) => frame.text));
+  });
+
+  it("flips from static idle text to DRINK WATER when a reminder is due", () => {
+    const idle = buildIndicatorPayload({ mode: "schedule" }, idleA);
+    const due = buildIndicatorPayload({ mode: "schedule" }, dueNow);
+    assert.equal(idle.frames[0].text, "WATER OK");
+    assert.equal(due.frames[0].text, "DRINK WATER");
+    assert.notEqual(idle.frames[0].text, due.frames[0].text);
+  });
+
+  it("keeps off-hours text static across consecutive minutes", () => {
+    const first = buildIndicatorPayload({ mode: "schedule" }, quietA);
+    const second = buildIndicatorPayload({ mode: "schedule" }, quietB);
+    assert.equal(first.frames.length, 1);
+    assert.equal(first.frames[0].text, "OFF HOURS");
+    assert.equal(second.frames[0].text, "OFF HOURS");
+  });
+
+  it("supports optional idle=countdown without changing the due reminder", () => {
+    const first = buildIndicatorPayload({ mode: "schedule", idle: "countdown" }, idleA);
+    const second = buildIndicatorPayload({ mode: "schedule", idle: "countdown" }, idleB);
+    assert.match(first.frames[0].text, /^NEXT \d+M$/);
+    assert.match(second.frames[0].text, /^NEXT \d+M$/);
+    assert.notEqual(first.frames[0].text, second.frames[0].text);
+
+    const quiet = buildIndicatorPayload({ mode: "schedule", idle: "countdown" }, quietA);
+    assert.equal(quiet.frames[0].text, "OFF");
+    assert.equal(quiet.frames[1].text, "FRI 08:00");
+
+    const due = buildIndicatorPayload({ mode: "schedule", idle: "countdown" }, dueNow);
+    assert.equal(due.frames[0].text, "DRINK WATER");
   });
 });
