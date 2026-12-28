@@ -1,4 +1,4 @@
-import { buildReminderFromQuery, queryToObject } from "./reminder.js";
+import { buildReminderFromQuery } from "./reminder.js";
 
 export const JSON_HEADERS = {
   "Content-Type": "application/json; charset=utf-8",
@@ -27,7 +27,7 @@ export function handleLametricQuery(query, now = new Date()) {
   return {
     status: 200,
     headers: JSON_HEADERS,
-    body: JSON.stringify(buildReminderFromQuery(queryToObject(query), now)),
+    body: JSON.stringify(buildReminderFromQuery(query, now)),
   };
 }
 

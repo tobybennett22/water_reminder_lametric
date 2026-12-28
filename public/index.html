@@ -139,12 +139,22 @@
       font-size: 0.8rem;
     }
     .pill.on { background: #16485c; color: #baf3ff; }
+    .copy-box {
+      margin-top: 14px;
+      display: grid;
+      gap: 8px;
+    }
+    .copy-box input {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.8rem;
+    }
+    .hint { color: var(--muted); font-size: 0.85rem; margin: 0; }
   </style>
 </head>
 <body>
   <main>
     <h1>LaMetric Time Water Reminder</h1>
-    <p class="lead">Live 8×8 LED preview. Settings match the LaMetric Time phone app fields.</p>
+    <p class="lead">Live 8×8 LED preview. For a Notify chime, point a Poll Indicator App or My Data DIY at <code>/api/lametric?mode=schedule</code>, then enable Notify in the LaMetric Time phone app. Do not create a Notification App — that type never polls this URL, so the clock will not keep these frames on screen.</p>
     <div class="layout">
       <section class="card">
         <div class="device">
@@ -214,16 +224,32 @@
           <label>Window (minutes)
             <input name="window" type="number" min="1" max="30" value="5" />
           </label>
-          <label>Test mode
-            <select name="test">
-              <option value="false">Off</option>
-              <option value="true">On</option>
+          <label>Mode
+            <select name="mode">
+              <option value="schedule" selected>Schedule</option>
+              <option value="test">Test (always due)</option>
+            </select>
+          </label>
+          <label>Idle text
+            <select name="idle">
+              <option value="hold" selected>Hold slot DRINK HH:MM</option>
+              <option value="static">Static HYDRATED</option>
+              <option value="countdown">Countdown NEXT MM</option>
             </select>
           </label>
         </form>
+        <div class="copy-box">
+          <p class="hint">Paste this URL into LaMetric. Default hold-slot text changes once per reminder, so Notify chimes once and does not flip back to idle.</p>
+          <input id="schedule-url" readonly />
+          <div class="row">
+            <button type="button" id="copy-url">Copy schedule URL</button>
+          </div>
+        </div>
         <div class="row">
           <button type="button" id="refresh">Refresh now</button>
           <button type="button" class="secondary" data-preset="due">Preview due</button>
+          <button type="button" class="secondary" data-preset="hold">Preview hold slot</button>
+          <button type="button" class="secondary" data-preset="idle">Preview static idle</button>
           <button type="button" class="secondary" data-preset="wait">Preview countdown</button>
           <button type="button" class="secondary" data-preset="quiet">Preview quiet</button>
         </div>
@@ -245,13 +271,24 @@
 
     function queryFromForm() {
       const data = new FormData(form);
-      return new URLSearchParams(data);
+      const params = new URLSearchParams(data);
+      params.set("test", form.mode.value === "test" ? "true" : "false");
+      return params;
+    }
+
+    function scheduleUrl() {
+      const idle = form.idle.value === "hold" ? "" : `&idle=${encodeURIComponent(form.idle.value)}`;
+      return `${location.origin}/api/lametric?mode=schedule${idle}`;
+    }
+
+    function updateScheduleUrl() {
+      document.getElementById("schedule-url").value = scheduleUrl();
     }
 
     function setPills(payload) {
       const first = payload.frames?.[0]?.text || "";
-      const due = Boolean(payload.sound) || (payload.frames || []).length >= 3;
-      const quiet = first === "OFF";
+      const due = (payload.frames || []).length >= 3 || /^DRINK \d{2}:\d{2}$/.test(first) || first === "DRINK WATER";
+      const quiet = first === "OFF HOURS" || first === "OFF";
       document.getElementById("pill-due").classList.toggle("on", due && !quiet);
       document.getElementById("pill-wait").classList.toggle("on", !due && !quiet);
       document.getElementById("pill-quiet").classList.toggle("on", quiet);
@@ -283,6 +320,7 @@
     }
 
     async function refresh() {
+      updateScheduleUrl();
       const params = queryFromForm();
       const url = `/api/lametric?${params.toString()}`;
       statusEl.textContent = `GET ${url}`;
@@ -300,17 +338,41 @@
       statusEl.textContent = err.message;
     }));
     document.getElementById("refresh").addEventListener("click", () => refresh());
+    document.getElementById("copy-url").addEventListener("click", async () => {
+      updateScheduleUrl();
+      const url = scheduleUrl();
+      try {
+        await navigator.clipboard.writeText(url);
+        document.getElementById("copy-url").textContent = "Copied";
+        setTimeout(() => {
+          document.getElementById("copy-url").textContent = "Copy schedule URL";
+        }, 1500);
+      } catch {
+        document.getElementById("schedule-url").select();
+      }
+    });
     document.querySelectorAll("[data-preset]").forEach((button) => {
       button.addEventListener("click", () => {
         const preset = button.getAttribute("data-preset");
-        form.test.value = preset === "due" ? "true" : "false";
+        form.mode.value = preset === "due" ? "test" : "schedule";
         if (preset === "quiet") {
           form.start_time.value = "08:00";
           form.end_time.value = "08:01";
+          form.idle.value = "hold";
         } else if (preset === "wait") {
           form.start_time.value = "00:00";
           form.end_time.value = "23:59";
           form.window.value = "1";
+          form.idle.value = "countdown";
+        } else if (preset === "idle") {
+          form.start_time.value = "00:00";
+          form.end_time.value = "23:59";
+          form.window.value = "1";
+          form.idle.value = "static";
+        } else if (preset === "hold") {
+          form.start_time.value = "00:00";
+          form.end_time.value = "23:59";
+          form.idle.value = "hold";
         } else if (preset === "due") {
           form.start_time.value = "08:00";
           form.end_time.value = "21:00";

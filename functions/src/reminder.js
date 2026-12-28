@@ -15,6 +15,9 @@ export const DEFAULTS = {
   tz: "Europe/London",
   message: "DRINK WATER",
   window: 5,
+  idle: "hold",
+  idleText: "HYDRATED",
+  quietText: "OFF HOURS",
 };
 
 export const NOTIFICATION_SOUNDS = new Set([
@@ -78,6 +81,25 @@ export function queryToObject(query) {
     return out;
   }
   return {};
+}
+
+export function isPlaceholderValue(value) {
+  const raw = String(value ?? "").trim();
+  return /^\$\{[^}]+\}$/.test(raw) || /^\{\{[^}]+\}\}$/.test(raw);
+}
+
+/** Drop empty keys and unsubstituted LaMetric URL placeholders such as `${chime}`. */
+export function normalizeQuery(query) {
+  const params = queryToObject(query);
+  const out = {};
+  for (const [key, value] of Object.entries(params)) {
+    if (!key) continue;
+    if (value === undefined || value === null) continue;
+    const text = String(value).trim();
+    if (!text || isPlaceholderValue(text)) continue;
+    out[key] = value;
+  }
+  return out;
 }
 
 export function parseBool(value, fallback = true) {
@@ -179,14 +201,31 @@ export function resolveIconOverride(value) {
   return null;
 }
 
+export function resolveMode(value) {
+  const mode = String(value ?? "").trim().toLowerCase();
+  if (mode === "schedule" || mode === "scheduled") return "schedule";
+  if (mode === "test") return "test";
+  return null;
+}
+
+export function resolveIdle(value) {
+  const idle = String(value ?? DEFAULTS.idle).trim().toLowerCase();
+  if (idle === "countdown") return "countdown";
+  if (idle === "static") return "static";
+  return "hold";
+}
+
 export function parseSettings(query) {
-  const params = queryToObject(query);
+  const params = normalizeQuery(query);
   const interval = parseInteger(params.interval, DEFAULTS.interval, 15, 240);
   const windowMinutes = parseInteger(params.window, DEFAULTS.window, 1, 30);
+  const mode = resolveMode(params.mode);
   // A freshly deployed Indicator App often polls with no query options yet.
   // Default test mode on in that case so the clock shows the reminder immediately.
-  // Any explicit query — including test=false or custom hours — keeps scheduled defaults.
-  const testFallback = Object.keys(params).length === 0;
+  // ?mode=schedule (and any other explicit query) uses the real timetable.
+  let testFallback = Object.keys(params).length === 0;
+  if (mode === "schedule") testFallback = false;
+  if (mode === "test") testFallback = true;
   return {
     chime: parseBool(params.chime, DEFAULTS.chime),
     sound: resolveSound(params.sound),
@@ -198,6 +237,8 @@ export function parseSettings(query) {
     message: sanitizeMessage(params.message),
     window: Math.min(windowMinutes, Math.max(1, interval - 1)),
     icon: resolveIconOverride(params.icon),
+    mode,
+    idle: resolveIdle(params.idle),
     test: parseBool(params.test, testFallback),
   };
 }
@@ -232,6 +273,16 @@ function windowOffset(minutes, startMinutes, endMinutes) {
   return minutes + 1440 - startMinutes;
 }
 
+export function currentSlotStartMinutes(parts, settings) {
+  const offset = windowOffset(parts.minutes, settings.startMinutes, settings.endMinutes);
+  const slotIndex = Math.floor(offset / settings.interval);
+  return (settings.startMinutes + slotIndex * settings.interval) % 1440;
+}
+
+export function holdSlotText(parts, settings) {
+  return `DRINK ${formatHm(currentSlotStartMinutes(parts, settings))}`;
+}
+
 function activeDayForMoment(parts, settings) {
   if (!isOvernightWindow(settings.startMinutes, settings.endMinutes)) {
     return settings.days.includes(parts.weekday);
@@ -264,10 +315,12 @@ export function evaluateSchedule(settings, now = new Date()) {
 
   let due = false;
   let minutesToNext = settings.interval;
+  let slotStartMinutes = settings.startMinutes;
 
   if (active) {
     const offset = windowOffset(parts.minutes, settings.startMinutes, settings.endMinutes);
     const slot = ((offset % settings.interval) + settings.interval) % settings.interval;
+    slotStartMinutes = currentSlotStartMinutes(parts, settings);
     due = slot < settings.window;
     minutesToNext = slot === 0 ? settings.interval : settings.interval - slot;
     const remainingInWindow = isOvernightWindow(settings.startMinutes, settings.endMinutes)
@@ -289,6 +342,8 @@ export function evaluateSchedule(settings, now = new Date()) {
     active: settings.test ? true : active,
     due,
     minutesToNext: Math.max(1, minutesToNext),
+    slotStartMinutes,
+    slotText: `DRINK ${formatHm(slotStartMinutes)}`,
     nextActiveLabel: findNextActiveStart(parts, settings),
     state: due || settings.test ? "due" : active ? "waiting" : "quiet",
   };
@@ -308,30 +363,45 @@ export function buildIndicatorPayload(query, now = new Date()) {
   const quietIcon = settings.icon || ICONS.quiet;
 
   let frames;
-  if (schedule.state === "due") {
+  if (settings.test) {
     frames = [
       frame(fillIcon, settings.message, 4000),
       frame(fillIcon, "STAY HYDRATED", 3000),
       frame(dropIcon, "CHEERS", 2500),
     ];
-  } else if (schedule.state === "waiting") {
+  } else if (schedule.state === "quiet") {
+    frames = settings.idle === "countdown"
+      ? [frame(quietIcon, "OFF"), frame(quietIcon, schedule.nextActiveLabel)]
+      : [frame(quietIcon, DEFAULTS.quietText)];
+  } else if (settings.idle === "hold") {
+    // Hold the current reminder slot until the next slot so Notify
+    // chimes once when the text changes, and never flips back to idle.
+    frames = [frame(fillIcon, schedule.slotText)];
+  } else if (schedule.state === "due") {
+    frames = [
+      frame(fillIcon, settings.message, 4000),
+      frame(fillIcon, "STAY HYDRATED", 3000),
+      frame(dropIcon, "CHEERS", 2500),
+    ];
+  } else if (settings.idle === "countdown") {
     frames = [frame(dropIcon, `NEXT ${schedule.minutesToNext}M`)];
   } else {
-    frames = [
-      frame(quietIcon, "OFF"),
-      frame(quietIcon, schedule.nextActiveLabel),
-    ];
+    frames = [frame(dropIcon, DEFAULTS.idleText)];
   }
 
-  const payload = { frames };
-  if (schedule.state === "due" && settings.chime) {
-    payload.sound = {
-      category: "notifications",
-      id: settings.sound,
-      repeat: 1,
-    };
-  }
-  return payload;
+  // Indicator App poll and My Data DIY accept `{ frames: [...] }` only.
+  // Top-level `sound` belongs to the Local Notification API and can prevent
+  // LaMetric Time from rendering the polled frames.
+  return { frames };
+}
+
+export function buildNotificationSound(query) {
+  const settings = parseSettings(query);
+  return {
+    category: "notifications",
+    id: settings.sound,
+    repeat: 1,
+  };
 }
 
 export function buildReminderFromQuery(query, now = new Date()) {

@@ -7,6 +7,7 @@ import {
   parseDays,
   parseSettings,
   resolveTimeZone,
+  normalizeQuery,
 } from "../src/reminder.js";
 
 describe("timezone and DST", () => {
@@ -69,21 +70,21 @@ describe("chime, sound, and test mode", () => {
   const dueNow = new Date("2026-01-15T08:02:00Z");
   const waitingNow = new Date("2026-01-15T08:30:00Z");
 
-  it("includes sound only when chime is on and a reminder is due", () => {
+  it("returns Indicator App frames without a notification sound object", () => {
     const due = buildIndicatorPayload({ test: "false", chime: "true", sound: "water2" }, dueNow);
-    assert.equal(due.sound.category, "notifications");
-    assert.equal(due.sound.id, "water2");
-    assert.equal(due.sound.repeat, 1);
-    assert.equal(due.frames[0].text, "DRINK WATER");
-    assert.ok(due.frames.length >= 3);
+    assert.deepEqual(Object.keys(due), ["frames"]);
+    assert.equal(due.sound, undefined);
+    assert.equal(due.frames[0].text, "DRINK 08:00");
+    assert.equal(due.frames.length, 1);
+    assert.match(due.frames[0].icon, /^data:image\/gif;base64,/);
 
     const chimeOff = buildIndicatorPayload({ test: "false", chime: "off" }, dueNow);
     assert.equal(chimeOff.sound, undefined);
-    assert.equal(chimeOff.frames[0].text, "DRINK WATER");
+    assert.equal(chimeOff.frames[0].text, "DRINK 08:00");
 
     const waiting = buildIndicatorPayload({ test: "false", chime: "true" }, waitingNow);
     assert.equal(waiting.sound, undefined);
-    assert.match(waiting.frames[0].text, /^NEXT \d+M$/);
+    assert.equal(waiting.frames[0].text, "DRINK 08:00");
   });
 
   it("accepts boolean chime aliases", () => {
@@ -98,7 +99,7 @@ describe("chime, sound, and test mode", () => {
   it("forces the reminder due state with test=true", () => {
     const payload = buildIndicatorPayload({ test: "true", chime: "1" }, new Date("2026-01-15T23:15:00Z"));
     assert.equal(payload.frames[0].text, "DRINK WATER");
-    assert.equal(payload.sound.id, "water1");
+    assert.equal(payload.sound, undefined);
     const silent = buildIndicatorPayload({ test: "1", chime: "false" }, new Date("2026-01-15T23:15:00Z"));
     assert.equal(silent.sound, undefined);
     assert.equal(silent.frames[0].text, "DRINK WATER");
@@ -109,7 +110,7 @@ describe("chime, sound, and test mode", () => {
     assert.equal(parseSettings({}).test, true);
     const payload = buildIndicatorPayload({}, quietHours);
     assert.equal(payload.frames[0].text, "DRINK WATER");
-    assert.equal(payload.sound.id, "water1");
+    assert.equal(payload.sound, undefined);
     assert.ok(payload.frames.length >= 3);
   });
 
@@ -117,12 +118,12 @@ describe("chime, sound, and test mode", () => {
     const quietHours = new Date("2026-01-15T23:15:00Z");
     assert.equal(parseSettings({ test: "false" }).test, false);
     const scheduled = buildIndicatorPayload({ test: "false" }, quietHours);
-    assert.equal(scheduled.frames[0].text, "OFF");
-    assert.equal(scheduled.sound, undefined);
+    assert.equal(scheduled.frames[0].text, "OFF HOURS");
+    assert.deepEqual(Object.keys(scheduled), ["frames"]);
 
     assert.equal(parseSettings({ start_time: "09:00", end_time: "18:00" }).test, false);
     const customHours = buildIndicatorPayload({ start_time: "09:00", end_time: "18:00" }, quietHours);
-    assert.equal(customHours.frames[0].text, "OFF");
+    assert.equal(customHours.frames[0].text, "OFF HOURS");
   });
 
   it("sanitizes and uppercases the reminder message", () => {
@@ -133,5 +134,96 @@ describe("chime, sound, and test mode", () => {
   it("uses an icon override when provided", () => {
     const payload = buildIndicatorPayload({ test: "true", icon: "a439" }, dueNow);
     assert.equal(payload.frames[0].icon, "a439");
+  });
+
+  it("ignores unsubstituted LaMetric URL placeholders", () => {
+    const quietHours = new Date("2026-01-15T23:15:00Z");
+    const placeholderQuery = {
+      chime: "${chime}",
+      sound: "${sound}",
+      interval: "${interval}",
+      start_time: "${start_time}",
+      end_time: "${end_time}",
+      days: "${days}",
+      tz: "${tz}",
+      message: "${message}",
+    };
+    assert.deepEqual(normalizeQuery(placeholderQuery), {});
+    assert.equal(parseSettings(placeholderQuery).test, true);
+    const payload = buildIndicatorPayload(placeholderQuery, quietHours);
+    assert.equal(payload.frames[0].text, "DRINK WATER");
+    assert.equal(payload.sound, undefined);
+  });
+});
+
+describe("schedule mode and Notify-friendly idle text", () => {
+  const dueNow = new Date("2026-01-15T08:02:00Z");
+  const idleA = new Date("2026-01-15T08:30:00Z");
+  const idleB = new Date("2026-01-15T08:31:00Z");
+  const nextSlot = new Date("2026-01-15T09:00:00Z");
+  const quietA = new Date("2026-01-15T23:15:00Z");
+  const quietB = new Date("2026-01-15T23:16:00Z");
+
+  it("keeps bare /api/lametric in test mode", () => {
+    assert.equal(parseSettings({}).test, true);
+    assert.equal(buildIndicatorPayload({}, quietA).frames[0].text, "DRINK WATER");
+  });
+
+  it("holds the current reminder slot by default in mode=schedule", () => {
+    assert.equal(parseSettings({ mode: "schedule" }).test, false);
+    assert.equal(parseSettings({ mode: "schedule" }).idle, "hold");
+    const due = buildIndicatorPayload({ mode: "schedule" }, dueNow);
+    assert.equal(due.frames.length, 1);
+    assert.equal(due.frames[0].text, "DRINK 08:00");
+    const later = buildIndicatorPayload({ mode: "schedule" }, idleA);
+    assert.equal(later.frames[0].text, "DRINK 08:00");
+    const quiet = buildIndicatorPayload({ mode: "schedule" }, quietA);
+    assert.equal(quiet.frames[0].text, "OFF HOURS");
+  });
+
+  it("keeps hold-slot text identical across consecutive minutes in the same slot", () => {
+    const first = buildIndicatorPayload({ mode: "schedule" }, idleA);
+    const second = buildIndicatorPayload({ mode: "schedule" }, idleB);
+    assert.equal(first.frames[0].text, "DRINK 08:00");
+    assert.equal(second.frames[0].text, "DRINK 08:00");
+    assert.deepEqual(first.frames.map((frame) => frame.text), second.frames.map((frame) => frame.text));
+  });
+
+  it("changes hold-slot text once when the next reminder slot arrives", () => {
+    const current = buildIndicatorPayload({ mode: "schedule" }, idleA);
+    const next = buildIndicatorPayload({ mode: "schedule" }, nextSlot);
+    assert.equal(current.frames[0].text, "DRINK 08:00");
+    assert.equal(next.frames[0].text, "DRINK 09:00");
+    assert.notEqual(current.frames[0].text, next.frames[0].text);
+  });
+
+  it("keeps off-hours text static across consecutive minutes", () => {
+    const first = buildIndicatorPayload({ mode: "schedule" }, quietA);
+    const second = buildIndicatorPayload({ mode: "schedule" }, quietB);
+    assert.equal(first.frames.length, 1);
+    assert.equal(first.frames[0].text, "OFF HOURS");
+    assert.equal(second.frames[0].text, "OFF HOURS");
+  });
+
+  it("supports optional idle=static flipping between HYDRATED and DRINK WATER", () => {
+    const idle = buildIndicatorPayload({ mode: "schedule", idle: "static" }, idleA);
+    const due = buildIndicatorPayload({ mode: "schedule", idle: "static" }, dueNow);
+    assert.equal(idle.frames[0].text, "HYDRATED");
+    assert.equal(due.frames[0].text, "DRINK WATER");
+  });
+
+  it("supports optional idle=countdown without changing the due reminder", () => {
+    const first = buildIndicatorPayload({ mode: "schedule", idle: "countdown" }, idleA);
+    const second = buildIndicatorPayload({ mode: "schedule", idle: "countdown" }, idleB);
+    assert.match(first.frames[0].text, /^NEXT \d+M$/);
+    assert.match(second.frames[0].text, /^NEXT \d+M$/);
+    assert.notEqual(first.frames[0].text, second.frames[0].text);
+
+    const quiet = buildIndicatorPayload({ mode: "schedule", idle: "countdown" }, quietA);
+    assert.equal(quiet.frames[0].text, "OFF");
+    assert.equal(quiet.frames[1].text, "FRI 08:00");
+
+    const due = buildIndicatorPayload({ mode: "schedule", idle: "countdown" }, dueNow);
+    assert.equal(due.frames[0].text, "DRINK WATER");
   });
 });
